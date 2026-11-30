@@ -1,24 +1,13 @@
-//! Basic API demonstration for ocio-rs.
-//!
-//! This example shows the core config-query and processor workflow using
-//! either real OCIO or the explicit test-only stub. Stub mode returns placeholder values and
-//! does not perform real color management - it is useful for verifying
-//! that the API surface compiles and runs without an OCIO installation.
+//! Query an OCIO configuration and create a CPU processor.
 
 use ocio_rs::{Config, Result};
 
 fn main() -> Result<()> {
-    // Build mode
-    // In stub mode this prints `true`; with a real OCIO link it prints
-    // `false`. The rest of the example works identically in both modes.
     println!("Build mode - stub: {}", ocio_rs::is_stub_build());
     println!();
 
-    // Config loading
-    // `Config::raw()` creates an empty, editable config using OCIO
-    // defaults. For a real config you would use `Config::from_file()`
-    // or `Config::from_env()`, but those require a working OCIO
-    // installation.
+    // The built-in raw config supplies the "raw" color space used below.
+    // Use Config::from_file to load an application's configuration.
     let config = Config::raw()?;
 
     // Config metadata
@@ -90,18 +79,13 @@ fn main() -> Result<()> {
     println!("  active views:    {:?}", config.active_views());
     println!();
 
-    // Processor creation
-    // Create a processor for the identity "raw -> raw" path. In stub mode
-    // this exercises the processor API without requiring real color-space
-    // definitions.
+    // Using the same source and destination produces an identity transform.
     println!("=== Processor (raw -> raw) ===");
     let processor = config.processor("raw", "raw")?;
     println!("  is no-op:  {}", processor.is_no_op());
     println!("  cache ID:  {:?}", processor.cache_id());
 
-    // Pixel processing
-    // Apply the processor to a single RGBA pixel in-place. Because the
-    // pipeline is identity in stub mode the values are unchanged.
+    // Apply the processor to one RGBA pixel in place.
     let mut rgba = [0.5, 0.25, 0.125, 1.0];
     println!("  input  RGBA: {rgba:?}");
     processor.default_cpu_processor()?.apply_rgba(&mut rgba);

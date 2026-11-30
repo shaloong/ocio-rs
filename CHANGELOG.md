@@ -1,10 +1,5 @@
 # Changelog
 
-All notable changes to `ocio-rs` will be documented in this file.
-
-The format is based on Keep a Changelog, and this project follows Semantic
-Versioning as closely as practical for a still-maturing binding crate.
-
 ## [0.5.0]
 
 ### Highlights
@@ -17,8 +12,8 @@ Versioning as closely as practical for a still-maturing binding crate.
 
 ### Breaking changes
 
-- Explicitly disable default features for test-only stub builds. Stub never
-  performs color processing and cannot be combined with a real backend.
+- Test-only stub builds now require default features to be disabled. Use
+  `--no-default-features --features stub`.
 - Remove persistent Rust GPU creator policies and their dedicated C entry
   points. Ordinary shader extraction, synchronous hooks and C++ creator
   interop remain available.

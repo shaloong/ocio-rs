@@ -1,51 +1,38 @@
-# 迁移说明
+# 迁移指南
+
+[English](MIGRATION.md) · [更新日志](../CHANGELOG.md)
 
 ## 0.5.0
 
-`ocio-rs` 和 `ocio-sys` 同步升至 0.5。普通依赖写法为 `ocio-rs = "0.5"`，
-默认提供基础 Rust 接口并执行真实颜色处理。
-
-### Windows 动态库查找
-
-构建不再把 DLL 复制到 Cargo 的共享输出目录。Windows 动态链接时，运行测试或
-应用前请把 OCIO 安装的 `bin` 和所需依赖 DLL 目录加入 `PATH`。
-
-### GPU creator 策略
-
-已移除 `PersistentPolicyCreator`、`ShaderCacheIdPolicy`、`ShaderClonePolicy`、
-`ShaderTextureControl` 及其专用的 `ocio-sys` 入口。普通 descriptor 提取和单次同步
-GPU hooks 不变。
-
-- 要跨次复用 Rust 状态，由应用持有，每次传给 `try_extract_with_hooks`。需要逐纹理
-  决定存储方式或绑定位置时，将闭包传给 `try_extract_with_texture_control`。
-  单次提取仍可使用 `ShaderTexturePolicy`。
-- 提取前已知的缓存 ID 可通过该次调用的 `ShaderCreatorOptions` 传入，这不等于
-  重写虚方法。若必须跨次使用同一个自定义 creator，或自定义虚方法 `getCacheID()`
-  或 `clone()`，可用 `GpuShaderCreator::from_native_shared_ptr` 接入 C++ creator，
-  再调用 `GPUProcessor::try_extract_to_creator`。这要求 OCIO C++ ABI 兼容，
-  没有等价的纯 Rust 替代方式。
-
-### 可移植的 C 字符类型
-
-底层 C `char` 参数、返回值和回调指针由 `i8` 改为 `std::ffi::c_char`；显式标注
-类型的 `ocio-sys` 调用和回调需要同步调整。这样可匹配 Linux ARM64 等平台的
-无符号 C `char`，保持原生 C ABI；字节缓冲区仍使用 `u8`。
+将 `ocio-rs` 的依赖版本改为 `"0.5"`。如果直接使用 `ocio-sys`，也将它升到同一版本。
 
 ### 后端与版本选择
 
-默认后端先探测系统 OpenColorIO `>= 2.4.1, < 2.7`，未找到时构建 bundled 2.6.0；真实
-后端构建失败不会静默回退到 stub。选择 `system` 可要求系统库，选择 `bundled`
-可强制源码构建。关闭默认 feature 且未选择后端时，要求系统库。
+默认构建从测试用的 stub 改为执行原生颜色处理。普通应用可移除 `OCIO_RS_ENABLE_REAL=1`，保留默认 feature。构建时会优先使用兼容的系统 OCIO（2.4.1 至 2.6.x），否则编译随包提供的 2.6.0。编译随包源码需要 C++17 和 CMake 3.17 或更高版本。
 
-要使用 2.6 专有接口并保留自动后端，设置
-`ocio-rs = { version = "0.5", features = ["v2_6"] }`，此时不再接受系统 2.4/2.5。
-`v2_5` 则要求 2.5.1 或更新版本。指定无效源码目录会报错，不再静默换用 vendored 源码。
+- **发行版或插件：** 如果必须使用已安装的库，保留 `system`。关闭默认 feature 且未选择后端时，也需要已安装的库。
+- **使用新接口：** 按需启用 `v2_5`（最低 OCIO 2.5.1）或 `v2_6`（最低 2.6.0），仍可使用默认的自动选择。
+- **自定义源码：** 启用 `bundled`、设置 `OCIO_SOURCE_DIR`，并取消设置 `OCIO_INSTALL_DIR`。指定的源码目录不存在时，构建会报错。
+- **只测试接口：** 旧脚本中的 `--no-default-features` 或 `OCIO_RS_ENABLE_REAL=0` 改用 `--no-default-features --features stub`。请分开运行 stub 测试和原生测试；`--all-features` 会同时启用互斥的后端。
 
-仅供测试的 stub 必须使用 `default-features = false, features = ["stub"]`。
-`stub` 与 `auto`、`system`、`bundled` 不可同时启用，包括被其他依赖合并启用的
-情况。旧脚本使用 `OCIO_RS_ENABLE_REAL=0` 时也须关闭默认 feature；建议改用
-显式 `stub`。因此 `--all-features` 不是有效的后端组合，需分别测试真实与 stub
-后端。docs.rs 显式使用 stub，不执行原生 OCIO。
+### Windows 动态库查找
+
+构建过程不再向 Cargo 输出目录复制 DLL。使用 `OCIO_RS_LINK=dynamic` 时，请在启动测试或应用前，把 OCIO 安装目录下的 `bin` 和依赖 DLL 所在目录加入 `PATH`。
+
+### GPU 着色器创建策略
+
+移除了 `PersistentPolicyCreator`、`ShaderCacheIdPolicy`、`ShaderClonePolicy`、`ShaderTextureControl` 及其专用的 C ABI 函数。普通着色器提取和同步回调的用法不变。
+
+| 原来的用途 | 0.5 的做法 |
+| --- | --- |
+| 多次提取共用 Rust 状态 | 由应用持有状态，每次调用 `try_extract_with_hooks` 时传入。 |
+| 决定纹理存储方式或绑定位置 | 向 `try_extract_with_texture_control` 传入闭包；单次提取仍可使用 `ShaderTexturePolicy`。 |
+| 提前指定缓存 ID | 通过本次提取的 `ShaderCreatorOptions` 传入。 |
+| 保留原生创建器实例，或重写虚方法 `getCacheID()`、`clone()` | 用 `GpuShaderCreator::from_native_shared_ptr` 接入 C++ 创建器，再调用 `GPUProcessor::try_extract_to_creator`。C++ ABI 必须与链接的 OCIO 匹配。 |
+
+### 底层 C 字符类型
+
+直接调用 `ocio-sys` 或实现回调时，把显式标为 `i8` 的 C `char` 改为 `std::ffi::c_char`。这也适用于 C `char` 为无符号类型的平台，如 Linux ARM64。字节缓冲区仍用 `u8`。
 
 ## 0.4.0
 
@@ -75,7 +62,7 @@ IO proxy 或自定义变换状态，调用者还必须在其整个生命周期�
 ### 可失败枚举查询与动态缓存 ID
 
 `FixedFunctionTransform::try_style` 和 `GpuShaderDesc::try_language` 会报告当前
-接口级别无法表示的原生值；已有的非可失败方法保留兼容回退。0.4.0 曾通过
+接口级别无法表示的原生值；原有方法仍返回兼容的默认值。0.4.0 曾通过
 `ShaderCacheIdPolicy` 支持动态缓存 ID，其迁移方式见上文。
 
 ### packed 图像指针步进填充
@@ -87,8 +74,7 @@ packed 原位、packed 到 packed 及 packed/平面混合转换通过仅拆分�
 ### 极大 RGBA 步长
 
 RGBA 字节步长超过原生 C++ `int` 最大值时一般会被拒绝，避免 OCIO 的紧密布局
-优化因整数截窄将极大步长误判为紧密像素。要解除这一保守限制，后续需要单独的
-安全处理路径。单像素浮点及 packed 字节接口会将有效的极大步长规范化，
+优化因整数截窄将极大步长误判为紧密像素。单像素浮点及 packed 字节接口会将有效的极大步长规范化，
 因为不存在第二个像素。
 
 ### 平面图像尾部填充
@@ -115,8 +101,17 @@ RGBA 字节步长超过原生 C++ `int` 最大值时一般会被拒绝，避免 
 
 支持的原生库范围扩展至 `>= 2.4.1, < 2.7`。使用 `v2_6` 启用 2.6 API；
 该 feature 同时启用 `v2_5`，并要求 OpenColorIO 2.6.0 或更新版本。
-安装 2.6 不会自动启用 Cargo feature。后端选择及外部 GPU LUT 限制见 README。
-下方 0.3.0 章节描述该版本发布时的兼容范围。
+安装 2.6 不会自动启用 Cargo feature。使用外部 OCIO 时，参见[多行 GPU LUT 的兼容性说明](../STATUS.md#gpu-lut-compatibility)。
+
+### 可编辑副本与回调
+
+从配置取得的颜色空间、外观、命名变换、视图变换、上下文和规则都是可编辑副本。修改后要重新挂到父对象上才会生效；只读访问可用对应的 `try_const_*`。处理器的元数据也以可编辑副本返回。只读访问 Baker 的配置可用 `Baker::const_config`，无需复制。
+
+修改全局配置副本后，用 `try_set_current_config` 显式安装。使用 `try_current_config_native_copy` 时，共享子变换的同步要求持续到副本及其派生句柄的生命周期结束；使用 `try_const_current_config_shared` 时，同步范围包括共享的全局配置及所有派生句柄。
+
+安装或重置全局哈希回调现在要求 `unsafe`：替换期间须排除并发的原生文件哈希计算。自定义 `ConfigIOProvider` 的返回值改为 `Cow`，LUT 哈希按字节返回。`ShaderExtractionHooks::assemble` 返回 `Option<String>`，返回 `None` 即使用原生着色器组装逻辑。穷举匹配 `OcioError` 时需处理 `MissingFile`。
+
+输出二进制 OCIOZ 归档时用 `Config::archive_to_bytes()` 或 `archive_to_writer()`；需要 YAML 文本时用 `Config::serialize()`。
 
 ## 0.3.0
 
@@ -132,7 +127,7 @@ ocio-rs = { version = "0.3", features = ["system"] }
 # 需要源码构建时：features = ["bundled"]
 ```
 
-没有后端 feature 或旧式环境变量覆盖时仍使用 stub，不执行颜色处理。
+0.3 在没有后端 feature 或旧式环境变量覆盖时使用 stub，不执行颜色处理。
 `system` 要求已安装兼容库；`bundled` 构建 vendored 源码，并在同时启用两个
 feature 时优先。真实后端失败直接报错。`OCIO_INSTALL_DIR` 明确请求真实安装；
 `OCIO_RS_ENABLE_REAL=0/1` 保留为兼容覆盖项。发行版需要动态链接时，在构建
@@ -171,219 +166,19 @@ OCIO 2.4 可以成功插入纹理，但无法报告这些元数据。遇到 `Non
 系统发现使用 `system-deps`，支持 `opencolorio` / `OpenColorIO` pkg-config 名称。
 纯 bundled 构建在 Windows 上不再需要 pkg-config。vendored minizip-ng 会使用
 bundled classic zlib，不会被主机的 zlib-ng 干扰。stub 模式下真实 OCIO 测试
-报告 ignored，不能把 stub 测试成功当作原生行为验证。
-
-以下章节记录更早版本；当前后端约定以 0.5.0 章节为准。
+报告 ignored，由原生测试单独验证处理结果。
 
 ## 0.2.0
 
-`0.2.0` 是 alpha 阶段的破坏性清理：安全 Rust 层优先对齐 OpenColorIO 2.5.2 的真实模型，不继续保留此前生成层里的错误兼容 shim。
-
-`0.2.0` 应被视为"基本可用的早期版本"：核心 OCIO 2.5 Rust 绑定已广泛就绪、有 C++ bridge 支撑、可供早期用户使用，但更深层的边界情况可靠性工作仍在后续版本中继续。它尚不能被当作所有 C++ OpenColorIO 工作流或所有边缘生产环境的直接替代品。
-
-### GPU shader descriptor
-
-`GpuShaderDesc` 现在暴露类型化的 GPU 资源：
-
-- 使用 `textures_2d()` / `texture_2d(index)` 获取 1D/2D texture 元数据和值。
-- 使用 `textures_3d()` / `texture_3d(index)` 获取 3D texture 元数据和值。
-- 使用 `uniforms()` / `uniform(index)` 获取 uniform 元数据和值。
-- `texture_values(index)` 现在返回拥有所有权的 `Vec<f32>`。
-- 数量、binding index、uniform buffer size 等接口返回明确的 Rust 整数类型，不再返回指针形状的兼容值。
-
-bundled 真实 OCIO 验证现在也会覆盖真实 shader 提取。按当前 Rust wrapper 语义：
-
-- language、function name、pixel name、resource prefix 等描述符配置会在安全 API 中正常往返；
-- 提取出的 shader text、uniform、texture 会通过结构化 accessor 做一致性验证；
-- `clone_desc()` 会保留描述符配置，但不应被视作“已经提取好的 shader payload 的深拷贝”。
-
-### ViewTransform
-
-`ViewTransform` 已收敛到 OCIO 的真实定义：
-
-- 用 `ViewTransform::create(ReferenceSpaceType)` 创建。
-- 用 `transform(direction)` 和 `set_transform(transform, direction)` 按 `ViewTransformDirection` 读写 transform。
-- category 相关操作使用 `has_category`、`add_category`、`remove_category`、`num_categories`、`category(index)`、`clear_categories`。
-
-display/view/looks/rule 相关 helper 不再属于 `ViewTransform`。这类映射请使用 `DisplayViewTransform`。
-
-### Processor metadata
-
-`ProcessorMetadata` 现在作为独立的安全 Rust wrapper 存在，不再与 `FormatMetadata` 混淆。
-使用 `Processor::processor_metadata()` 获取；bundled 覆盖验证了独立的 file/look 变更以及从真实
-processor 提取元数据的行为。
-
-### Config 和文件规则
-
-`Config::processor`、`Config::processor_with_context`、`Config::processor_from_configs` 现在调用真实 OCIO processor API。
-
-`Config::serialize()` 返回 `Result<Option<String>>`，内容为 OCIO YAML。
-OCIOZ 归档是二进制数据，应使用 `Config::archive_to_bytes()` 或
-`Config::archive_to_writer()`。已弃用的文本归档接口现在会对二进制数据报错，
-而不是静默截断。返回自有数据的接口在 stub 模式下返回 `Ok(None)`，并传播原生错误。
-
-`color_space_from_filepath_by_ref_type` 替换为：
-
-```rust
-let (color_space, rule_index) = config
-    .color_space_from_filepath_with_rule_index(path)
-    .expect("file rules should resolve a color space");
-```
-
-这与 OCIO 的 file rules 模型一致，会同时返回解析出的 color space 名称和命中的 rule index。
-
-旧的 `get_color_space_from_filepath_by_ref_type()` 入口仅作为 deprecated compatibility alias 保留。需要 file-rule 解析细节时优先使用 `color_space_from_filepath_with_rule_index()`，仅需解析后的 color space 名称时使用 `color_space_from_filepath()`。
-
-`Config` 中旧的 `get_processor_v*` 重载命名也在逐步淘汰，改用更清晰的 Rust 名称。迁移时优先使用 `processor()`、`processor_with_context()`、`processor_display()`、`processor_display_with_context()`、`processor_from_transform_default_direction()`、`processor_from_transform()`、`processor_from_transform_with_context()`、`processor_named_transform()`、`processor_named_transform_with_context()`、`processor_named_transform_name()` 和 `processor_named_transform_name_with_context()`。
-
-### Grading 和 LUT
-
-`GradingPrimaryTransform::create(style)` 与 `GradingToneTransform::create(style)` 现在会按指定 style 创建真实 OCIO transform。`value()` / `set_value()` 会复制真实 OCIO 字段，不再返回默认零值。
-
-`GradingRGBCurveTransform::create(style)` 与 `GradingHueCurveTransform::create(style)` 现在也会创建真实 OCIO transform。Hue 曲线现在使用 `HueCurveType` 与 `HSYTransformStyle`，不再复用 `RGBCurveType`，也不再暴露不属于 OCIO Hue 曲线模型的 `bypass_lin_to_log` helper。`DynamicProperty::grading_hue_curve_*` 系列方法也改为使用 `HueCurveType`。
-
-`Lut1DTransform::set_length` 与 `Lut3DTransform::set_grid_size` 现在通过 C ABI 传递明确的整数值。
-
-动态属性这条链现在也有了 bundled 真实运行时验证：
-
-- `Processor::dynamic_property(DynamicPropertyType::Exposure)` 暴露的是创建 `CPUProcessor` 时的动态曝光种子值；
-- 每个创建出来的 `CPUProcessor` 在创建后拥有自己的运行时动态属性状态，并会真实影响 CPU 像素结果。
-
-CPU 执行 helper 也已经超出 smoke test 覆盖范围。`CPUProcessor::apply_rgb(a)_pixels`
-与 `CPUProcessor::apply_rgb(a)_packed_bit_depth(..., BitDepth::F32, ...)` 现在会对真实
-matrix processor 做 bundled 行为验证，包括带 padding 的 RGB/RGBA buffer 上的 stride 保持行为。
-
-### FixedFunction 和 LogCamera
-
-`FixedFunctionStyle` 现在严格匹配 OpenColorIO 2.5.2 的枚举值。此前如果持久化过整数枚举值，需要迁移旧整数，不要直接复用。
-
-`FixedFunctionTransform::create_with_params` 现在遵循 OCIO 的参数校验。只有接受参数的 style 才能传参数，例如 `FixedFunctionStyle::Rec2100Surround` 需要一个 gamma 参数。
-
-`LogCameraTransform::create(lin_side_break_values)` 现在会把 break values 传给 `LogCameraTransform::Create`，参数不再被忽略。
-
-### BuiltinConfigRegistry
-
-`BuiltinConfigRegistry::config_by_name` 和 `config_by_index` 现在返回通过 `Config::CreateFromBuiltinConfig` 创建出的真实 `Config`。
-
-如果需要内置 config 的原始 YAML 文本，请使用 `config_yaml_by_name` 或 `config_yaml_by_index`。
-
-### Bundled 构建
-
-Windows bundled 构建现在强制使用 Release CMake profile，并优先链接 Release transitive libraries，避免 Rust 测试运行 bundled OCIO 时遇到 Debug CRT 不匹配。
-
-0.2 发布包包含上游 OpenColorIO 源码树和传递依赖，用于离线 bundled 构建。
-当前后端选择见 0.5.0 章节。上面的 0.3.0 GPU 元数据说明记录当时的变更。
-
-### Baker 输出
-
-`Baker::bake()` 现在真正将参数视为 Rust 空间中的文件系统路径。OCIO stream 输出
-先通过 `Baker::bake_to_string()` 收集，再由 Rust 写入磁盘。`bake_to_string()` 返回
-`Result<Option<String>>`：只有 stub 模式使用 `Ok(None)`，OCIO bake 失败会返回 `Err`。
-旧的 ABI 接线将路径指针传入 `ostream*` 槽位，在 real OCIO 模式下不可靠。
-
-### GroupTransform 写入
-
-`GroupTransform` 现在有安全的 `write_to_string(&Config, format_name)` helper，
-用于 OCIO 的序列化 transform 输出。旧的低级 `write(...)` 入口仍为 `unsafe`，
-供需要直接提供原始 ABI 对象的调用者使用。
-
-### Grading 曲线值
-
-`GradingRGBCurveTransform` 和 `GradingHueCurveTransform` 现在暴露安全的
-Rust 值快照：
-
-- 使用 `value()` 读取曲线数据到 Rust 结构体。
-- 使用 `set_value(&...)` 从 Rust 结构体替换曲线数据。
-
-旧的原始 handle accessor 现在明确标记为 raw/deprecated escape hatch，
-不再作为主 API 呈现。
-
-### Raw ABI escape hatch
-
-多个仍需 OCIO 拥有的外部对象的 API 仍然可用，但在 Rust 层中现在明确
-标记为 deprecated/raw escape hatch，而非看似普通安全 wrapper。
-
-包括：viewing-rules handles、config-IO proxy handles、旧版 context-var
-指针重载、原始 CPU image-descriptor 入口，以及原始 GPU shader-creator 提取。
-
-附加的兼容别名如 `GradingPrimaryTransform::copy_value`、
-`GradingPrimaryTransform::set_value_from_f64`、
-`GradingToneTransform::copy_value` 和
-`GradingToneTransform::set_value_from_f64` 也已 deprecated，
-改用更清晰的 `value()` / `set_value(...)` 方法。
-
-同样的清理现在也适用于 processor wrapper 中剩余的 C 风格兼容入口。
-优先使用 `CPUProcessor::apply_rgb_packed_bit_depth` /
-`apply_rgba_packed_bit_depth`（配合 `BitDepth` 枚举）、
-`CPUProcessor::dynamic_property` / `has_dynamic_property_kind`
-（配合 `DynamicPropertyType`），以及结构化的 `GpuShaderDesc` accessor
-如 `uniform()`、`uniforms()`、`texture_2d()`、`textures_2d()`、
-`texture_3d()` 和 `textures_3d()`。
-
-`GpuShaderDesc` 中旧的 `get_*` / `copy*` 兼容 helper 也遵循同样的模式。
-优先使用 `uniform_value_count()`、`uniform_values_f32()`、
-`uniform_values_i32()`、`texture_value_count()`、
-`texture_3d_value_count()`、`texture_3d_values()` 和
-`texture_3d_shader_binding_index()`。
-
-动态属性发现也在向类型化枚举靠拢。迁移 `0.2` 调用点时，优先使用
-`Processor::has_dynamic_property_kind()` 和
-`CPUProcessor::has_dynamic_property_kind()`（配合 `DynamicPropertyType`），
-而非基于原始整数的检查。
-
-Display/view 元数据 helper 也遵循同样的路径。优先使用
-`display_view_rule()`、`display_view_description()`、
-`default_view_transform_name()` 等，而非对应的 `get_*` 形式。
-
-同样的清理现在也适用于长期存在的 transform metadata 别名。
-`format_metadata_v1()` / `format_metadata_v2()` 和
-`GroupTransform::get_transform_v1()` 仍然可用于兼容，但应被视为
-`format_metadata()` 和 `transform()` 的 deprecated alias。
-
-`GroupTransform` 本身现在遵循 wrapper 层其余部分的命名风格：
-优先使用 `transform(index)` 而非 `get_transform()` / `get_transform_v1()`。
-
-Processor 和 config 枚举 wrapper 也在向更清晰的 Rust 名称收敛。
-优先使用 `Processor::optimized_processor_bitdepth()`、
-`Processor::optimized_cpu_processor_bitdepth()`、
-`GPUProcessor::extract_shader_info()`、`Config::num_color_spaces()`、
-`Config::color_space_name_by_index()`、`Config::num_named_transforms()` 和
-`Config::named_transform_name_by_index()`，而非旧的 `*_v1` 兼容别名。
-
-Display/view 配置遵循同样的模式。优先使用
-`Config::default_view()`、`num_views()`、`view()`、`add_display()`、
-`add_display_view_detailed()`、`virtual_display_num_views()` 和
-`virtual_display_view()`，而非旧的 `get_*_v1`、`get_*_v2` 和
-`add_display_view_v1/v2` 兼容名称，除非你确实需要那些 OCIO-shaped 重载。
-
-active-display 和 display-enumeration helper 也遵循同样路径：
-优先使用 `active_display()`、`active_view()`、`num_displays_all()`、
-`display_all()` 和 `display_all_index()`，而非旧的 `get_active_*` 和
-`get_*_all` 名称。
-
-Multi-config processor 重载现在也有描述性 Rust 名称。
-优先使用 `processor_from_color_spaces()`、
-`processor_from_configs_with_contexts()`、
-`processor_from_configs_with_interchange()` 等，而非旧的
-`get_processor_v1` 和 `get_processor_from_configs_v*` 编号。
-
-同样的命名清理现在也适用于常见查找 helper。优先使用
-`color_space()`、`color_space_index()`、`look()`、`named_transform()`、
-`named_transform_index()`、`view_transform()`、
-`processor_to_builtin_color_space()` 和
-`processor_from_builtin_color_space()`，而非旧的 `get_*` 变体。
-
-Crate 级别和工具入口也遵循同样模式。优先使用
-`current_config()`、`Config::config_io_proxy()`、
-`Context::config_io_proxy()`、`Baker::num_formats()`、
-`Baker::format_name_by_index()` 和
-`Baker::format_extension_by_index()`，而非对应的 `get_*` 兼容名称。
-
-Config 中需要外部 OCIO config、interchange、view 或 virtual-view 描述符
-指针的 helper 仍可用于 ABI 互操作，但不再作为普通 Rust 原生 API 呈现。
-
-### Legacy GPU 优化
-
-`Processor::optimized_legacy_gpu_processor()` 仍然可用于 OCIO 旧版 LUT-baking
-GPU 路径，但在 Rust API 中已标记为 deprecated。OCIO 2.5 工作流优先使用
-`optimized_gpu_processor()` 或 `default_gpu_processor()`。
+这一版将封装对齐到 OCIO 2.5.2。从更早版本升级时，主要改动如下：
+
+| 范围 | 迁移方式 |
+| --- | --- |
+| GPU 资源 | 用 `textures_2d()`、`textures_3d()` 和 `uniforms()` 取得类型化资源。`texture_values()` 返回独立的向量。`clone_desc()` 保留配置；需要着色器资源时，在新描述符上重新提取。 |
+| 显示与视图变换 | 用 `ReferenceSpaceType` 创建 `ViewTransform`，读写变换时指定 `ViewTransformDirection`。显示设备与视图的映射使用 `DisplayViewTransform`。 |
+| 配置与元数据 | 用 `Processor::processor_metadata()` 获取 `ProcessorMetadata`。要知道命中了哪条文件规则，用 `color_space_from_filepath_with_rule_index()`。内置配置的 `config_by_name()` 返回配置对象，`config_yaml_by_name()` 返回文本。 |
+| 调色与 LUT | 用 `value()`、`set_value()` 读写曲线快照。色相曲线使用 `HueCurveType` 和 `HSYTransformStyle`。LUT 长度和网格大小改用整数。 |
+| 固定函数 | 如果存储过 `FixedFunctionStyle` 的整数值，按 OCIO 2.5.2 的枚举值迁移。仅向接受参数的样式传参。 |
+| 输出 | 给 `Baker::bake()` 传入文件路径。要获取序列化的变换文本，使用 `GroupTransform::write_to_string()`。 |
+
+旧的编号重载和底层访问方法可按对应方法的弃用说明替换。各版本记录见[更新日志](../CHANGELOG.md)；0.2 的逐项方法对照保留在[历史迁移指南](https://github.com/shaloong/ocio-rs/blob/v0.4.0/docs/MIGRATION_zh-CN.md#020)中。

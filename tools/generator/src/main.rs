@@ -5,10 +5,10 @@
 //!   - ocio-sys/src/bridge.cpp   (C++ stub/real implementations)
 //!   - ocio-sys/src/lib.rs       (Rust FFI declarations)
 //!
-//! Usage:
-//!   cargo run --bin generate_bridge
-//!   cargo run --bin generate_bridge -- --check
-//!   cargo run --bin generate_bridge -- --ocio-path path/to/ocio/include/OpenColorIO
+//! From the repository root, preview generation without changing files:
+//! `cargo run --manifest-path tools/generator/Cargo.toml -- --check`.
+//! Use `--ocio-path path/to/include/OpenColorIO` for other headers.
+//! Without `--check`, the generator overwrites all three maintained bridge files.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;

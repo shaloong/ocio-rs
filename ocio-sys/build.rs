@@ -48,8 +48,7 @@ fn main() {
         // system-deps resolves OpenColorIO via, in order: a system pkg-config
         // install, then the registered internal fallback — see
         // SYSTEM_DEPS_OPENCOLORIO_BUILD_INTERNAL to control this at build time.
-        // The "bundled" feature supplies the real from-source implementation;
-        // without it, selecting the fallback reports how to enable it.
+        // The auto and bundled features enable the CMake source builder.
         //
         // Forward OCIO_RS_LINK, this crate's public static/dynamic linking
         // knob, to system-deps' equivalent env var.
@@ -218,9 +217,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=OCIO_INSTALL_DIR");
     println!("cargo:rerun-if-env-changed=OCIO_RS_ENABLE_REAL");
     println!("cargo:rerun-if-env-changed=OCIO_RS_LINK");
-    // Cargo cannot watch pkg-config's view of the system, so a stub fallback
-    // survives installing OpenColorIO afterwards. These cover the usual ways of
-    // pointing the probe somewhere new; see DEVELOPMENT.md for the rest.
+    // Rerun discovery when the pkg-config command or search path changes.
     println!("cargo:rerun-if-env-changed=PKG_CONFIG");
     println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
 }

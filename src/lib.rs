@@ -1,75 +1,38 @@
-//! Safe Rust bindings for [OpenColorIO](https://opencolorio.org/) (OCIO 2.4.1 through 2.6.x).
+//! Safe Rust bindings for [OpenColorIO](https://opencolorio.org/).
 //!
-//! This crate wraps the OpenColorIO C++ API through a C ABI bridge
-//! ([`ocio_sys`]) and exposes safe Rust types for configuration, color-space
-//! queries, processor creation, CPU execution, GPU shader extraction, and
-//! transform composition.
+//! Use [`Config`] to load a configuration and create a [`Processor`]. Its
+//! [`CPUProcessor`] applies color transforms to pixels; its [`GPUProcessor`]
+//! generates shader code and resources for your renderer.
 //!
-//! # OCIO version support
+//! # Example
 //!
-//! The baseline API works with OpenColorIO >= 2.4.1 and < 2.7. API added in newer
-//! OCIO versions is opt-in through additive `vX_Y` cargo features (e.g.
-//! `v2_5` for hue-curve grading, interchange attributes, and GPU uniform
-//! buffers); enabling one raises the OpenColorIO version requirement checked
-//! at build time.
+//! Choose source and destination names defined by your config. Reuse the CPU
+//! processor when processing multiple pixels or frames.
 //!
-//! # Getting started
-//!
-//! ```rust,no_run
+//! ```no_run
 //! use ocio_rs::Config;
 //!
-//! // Load an OCIO config from a file (real OCIO mode required).
-//! # fn example() -> ocio_rs::Result<()> {
-//! let config = Config::from_file("/path/to/config.ocio")?;
-//!
-//! // Create a processor between two color spaces.
+//! # fn main() -> ocio_rs::Result<()> {
+//! let config = Config::from_file("config.ocio")?;
 //! let processor = config.processor("scene_linear", "srgb_texture")?;
+//! let cpu = processor.default_cpu_processor()?;
 //!
-//! // Apply the default CPU path to a single RGBA pixel.
-//! let mut pixel = [0.5f32, 0.5, 0.5, 1.0];
-//! processor.default_cpu_processor()?.apply_rgba(&mut pixel);
+//! let mut pixel = [0.5_f32, 0.5, 0.5, 1.0];
+//! cpu.try_apply_rgba(&mut pixel)?;
 //! # Ok(())
 //! # }
 //! ```
 //!
-//! # Project status
+//! # Native library and Cargo features
 //!
-//! OCIO executes the color algorithms directly. The Rust layer validates
-//! buffers and models native ownership and errors. Extracted GPU shaders and
-//! resources are executed and managed by the calling application.
+//! The default (`auto`) uses an installed OCIO from 2.4.1 through 2.6.x if
+//! discovered and builds the included 2.6.0 otherwise. Use `system` to require
+//! an installed library or `bundled` to build from source. For interface tests
+//! without color processing, disable default features and enable `stub`.
 //!
-//! # Build modes
-//!
-//! | Mode | Feature flag | Notes |
-//! |------|-------------|-------|
-//! | **Auto** (default) | `auto` | Probe compatible system OCIO, otherwise build the vendored 2.6.0 |
-//! | **Stub** | `--no-default-features --features stub` | No real color management; testing only |
-//! | **System** | `--features system` | Requires installed OpenColorIO and pkg-config |
-//! | **Bundled** | `--features bundled` | Builds vendored OCIO; static linking by default |
-//!
-//! Set `OCIO_RS_LINK=dynamic` for shared linking. With default features
-//! disabled and no backend feature, a system library is required. Windows
-//! dynamic linking requires the runtime DLLs on `PATH`.
-//!
-//! ```bash
-//! # Stub mode (CI, API-shape testing)
-//! cargo build --no-default-features --features stub
-//!
-//! # Bundled real-OCIO build
-//! cargo build --features bundled
-//!
-//! # Use an installed OCIO
-//! OCIO_INSTALL_DIR=/path/to/ocio cargo build --features system
-//! ```
-//!
-//! # Crate-level helpers
-//!
-//! Free functions such as [`current_config`], [`set_current_config`],
-//! [`version`], and [`clear_all_caches`] operate on the process-global OCIO
-//! config. Use them when your application maintains a single shared config
-//! rather than passing `Config` handles through every call site.
-//!
-//! [`ocio_sys`]: crate::ocio_sys
+//! The default Rust API targets 2.4.1. Enable `v2_5` for 2.5.1 interfaces
+//! or `v2_6` for 2.6 interfaces (includes `v2_5`). For C ABI calls and
+//! native interop contracts, see [`ocio_sys`].
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![allow(
