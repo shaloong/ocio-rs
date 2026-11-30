@@ -1,9 +1,34 @@
 # Changelog
 
-All notable changes to `ocio-rs` will be documented in this file.
+## [0.5.0]
 
-The format is based on Keep a Changelog, and this project follows Semantic
-Versioning as closely as practical for a still-maturing binding crate.
+### Highlights
+
+- Default to a real backend. Probe installed OCIO at the selected interface
+  level, otherwise build the vendored 2.6.0 and its pinned dependencies.
+- Verify native builds on Linux, macOS and Windows, including Linux ARM64,
+  Apple Silicon and Windows ARM64 in the existing scheduled matrix.
+- Add metadata-only 3D texture queries and native byte paths for config files.
+
+### Breaking changes
+
+- Test-only stub builds now require default features to be disabled. Use
+  `--no-default-features --features stub`.
+- Remove persistent Rust GPU creator policies and their dedicated C entry
+  points. Ordinary shader extraction, synchronous hooks and C++ creator
+  interop remain available.
+- Use the platform C `char` type in `ocio-sys`. On Windows, dynamic builds
+  no longer copy runtime DLLs into Cargo output directories.
+
+### Fixes and performance
+
+- Check native LUT transfer capacities and preserve size-query errors.
+- Keep per-build header and library selection aligned and separate host
+  tool discovery from target linking.
+- Avoid unnecessary global config copies for cache flag queries and success-path
+  error reads for RGB pixel processing.
+
+See the [migration guide](docs/MIGRATION.md#050) for upgrade examples.
 
 ## [0.4.0] - 2026-11-20
 

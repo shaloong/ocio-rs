@@ -1,9 +1,9 @@
-//! Rust OCIO pixel processing benchmark — for comparison with C++ baseline.
-//! Mirrors third_party/bench_ocio_cpp.cpp exactly.
+//! Time Rust pixel-processing calls. For a side-by-side C++ comparison,
+//! use the standalone tool in `tools/cpu-benchmark`.
 //!
 //! Usage:
 //!   cargo run --release --features bundled --bin bench_ocio_rs
-//!   OCIO_RS_ENABLE_REAL=1 OCIO_INSTALL_DIR=path/to/ocio cargo run --release --bin bench_ocio_rs
+//!   OCIO_INSTALL_DIR=path/to/ocio cargo run --release --features system --bin bench_ocio_rs
 
 use ocio_rs::transform::MatrixTransform;
 use ocio_rs::TransformDirection;

@@ -176,21 +176,21 @@ function Ensure-StandalonePackageManifest {
 }
 
 Invoke-Check -Name "Format" -Arguments @("fmt", "--all", "--", "--check")
-Invoke-Check -Name "Clippy" -Arguments @("clippy", "--workspace", "--all-targets", "--no-default-features", "--", "-D", "warnings")
-Invoke-Check -Name "Clippy (v2_5)" -Arguments @("clippy", "--workspace", "--all-targets", "--no-default-features", "--features", "v2_5", "--", "-D", "warnings")
-Invoke-Check -Name "Tests (stub)" -Arguments @("test", "--workspace", "--no-default-features")
-Invoke-Check -Name "Tests (stub, v2_5)" -Arguments @("test", "--workspace", "--no-default-features", "--features", "v2_5")
-Invoke-Check -Name "Examples (stub)" -Arguments @("test", "--examples", "--no-default-features")
-Invoke-Check -Name "Examples (stub, v2_5)" -Arguments @("test", "--examples", "--no-default-features", "--features", "v2_5")
+Invoke-Check -Name "Clippy" -Arguments @("clippy", "--workspace", "--all-targets", "--no-default-features", "--features", "stub", "--", "-D", "warnings")
+Invoke-Check -Name "Clippy (v2_6)" -Arguments @("clippy", "--workspace", "--all-targets", "--no-default-features", "--features", "stub,v2_6", "--", "-D", "warnings")
+Invoke-Check -Name "Tests (stub)" -Arguments @("test", "--workspace", "--no-default-features", "--features", "stub")
+Invoke-Check -Name "Tests (stub, v2_6)" -Arguments @("test", "--workspace", "--no-default-features", "--features", "stub,v2_6")
+Invoke-Check -Name "Examples (stub)" -Arguments @("test", "--examples", "--no-default-features", "--features", "stub")
+Invoke-Check -Name "Examples (stub, v2_6)" -Arguments @("test", "--examples", "--no-default-features", "--features", "stub,v2_6")
 Invoke-Check `
     -Name "Docs (stub)" `
-    -Arguments @("doc", "--workspace", "--no-deps", "--no-default-features") `
+    -Arguments @("doc", "--workspace", "--no-deps", "--no-default-features", "--features", "stub") `
     -Environment @{ RUSTDOCFLAGS = "-D warnings" }
 Invoke-Check `
-    -Name "Docs (stub, v2_5)" `
-    -Arguments @("doc", "--workspace", "--no-deps", "--no-default-features", "--features", "v2_5") `
+    -Name "Docs (stub, v2_6)" `
+    -Arguments @("doc", "--workspace", "--no-deps", "--no-default-features", "--features", "stub,v2_6") `
     -Environment @{ RUSTDOCFLAGS = "-D warnings" }
-Invoke-Check -Name "Parity" -Arguments @("run", "--bin", "check_parity", "--quiet", "--", "--check-l3")
+Invoke-Check -Name "Parity" -Arguments @("run", "--no-default-features", "--features", "stub", "--bin", "check_parity", "--quiet", "--", "--check-l3")
 
 # Cargo stages interdependent workspace packages for verification before either
 # has been published. Do not hide packaging failures as publish-order warnings.
@@ -213,18 +213,19 @@ Test-OcioSysBundledPayload
 $ocioSysPackageDir = Get-OcioSysPackageDir
 if ($ocioSysPackageDir) {
     Ensure-StandalonePackageManifest -PackageDir $ocioSysPackageDir
-    $ocioSysBundledBuildArgs = @("build", "--features", "bundled")
+    $ocioSysBundledBuildArgs = @("build")
     if ($Offline) {
         $ocioSysBundledBuildArgs += "--offline"
     }
     Invoke-Check `
-        -Name "Packaged bundled build (ocio-sys)" `
+        -Name "Packaged default source fallback (ocio-sys)" `
         -Arguments $ocioSysBundledBuildArgs `
-        -WorkingDirectory $ocioSysPackageDir
-    $ocioSysV25BuildArgs = @("build", "--no-default-features", "--features", "bundled,v2_5", "--offline")
+        -WorkingDirectory $ocioSysPackageDir `
+        -Environment @{ PKG_CONFIG = "ocio-rs-release-audit-no-pkg-config" }
+    $ocioSysV26BuildArgs = @("build", "--no-default-features", "--features", "bundled,v2_6", "--offline")
     Invoke-Check `
-        -Name "Packaged bundled v2_5 build (ocio-sys, offline)" `
-        -Arguments $ocioSysV25BuildArgs `
+        -Name "Packaged bundled v2_6 build (ocio-sys, offline)" `
+        -Arguments $ocioSysV26BuildArgs `
         -WorkingDirectory $ocioSysPackageDir
 } else {
     $script:Failures += "Packaged bundled build (ocio-sys) could not locate extracted package directory."
@@ -235,7 +236,7 @@ if ($ocioSysPackageDir) {
 
 if ($IncludeBundled) {
     Invoke-Check -Name "Tests (bundled)" -Arguments @("test", "--workspace", "--no-default-features", "--features", "bundled", "--", "--test-threads=1")
-    Invoke-Check -Name "Tests (bundled, v2_5)" -Arguments @("test", "--workspace", "--no-default-features", "--features", "bundled,v2_5", "--", "--test-threads=1")
+    Invoke-Check -Name "Tests (bundled, v2_6)" -Arguments @("test", "--workspace", "--no-default-features", "--features", "bundled,v2_6", "--", "--test-threads=1")
 }
 
 Write-Host ""

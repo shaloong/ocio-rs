@@ -1,75 +1,38 @@
-//! Safe Rust bindings for [OpenColorIO](https://opencolorio.org/) (OCIO 2.4.1 through 2.6.x).
+//! Safe Rust bindings for [OpenColorIO](https://opencolorio.org/).
 //!
-//! This crate wraps the OpenColorIO C++ API through a generated FFI layer
-//! ([`ocio_sys`]) and exposes safe Rust types for configuration, color-space
-//! queries, processor creation, CPU/GPU execution, GPU shader extraction, and
-//! transform composition.
+//! Use [`Config`] to load a configuration and create a [`Processor`]. Its
+//! [`CPUProcessor`] applies color transforms to pixels; its [`GPUProcessor`]
+//! generates shader code and resources for your renderer.
 //!
-//! # OCIO version support
+//! # Example
 //!
-//! The baseline API works with OpenColorIO >= 2.4.1 and < 2.7. API added in newer
-//! OCIO versions is opt-in through additive `vX_Y` cargo features (e.g.
-//! `v2_5` for hue-curve grading, interchange attributes, and GPU uniform
-//! buffers); enabling one raises the OpenColorIO version requirement checked
-//! at build time.
+//! Choose source and destination names defined by your config. Reuse the CPU
+//! processor when processing multiple pixels or frames.
 //!
-//! # Getting started
-//!
-//! ```rust,no_run
+//! ```no_run
 //! use ocio_rs::Config;
 //!
-//! // Load an OCIO config from a file (real OCIO mode required).
-//! # fn example() -> ocio_rs::Result<()> {
-//! let config = Config::from_file("/path/to/config.ocio")?;
-//!
-//! // Create a processor between two color spaces.
+//! # fn main() -> ocio_rs::Result<()> {
+//! let config = Config::from_file("config.ocio")?;
 //! let processor = config.processor("scene_linear", "srgb_texture")?;
+//! let cpu = processor.default_cpu_processor()?;
 //!
-//! // Apply the default CPU path to a single RGBA pixel.
-//! let mut pixel = [0.5f32, 0.5, 0.5, 1.0];
-//! processor.default_cpu_processor()?.apply_rgba(&mut pixel);
+//! let mut pixel = [0.5_f32, 0.5, 0.5, 1.0];
+//! cpu.try_apply_rgba(&mut pixel)?;
 //! # Ok(())
 //! # }
 //! ```
 //!
-//! # Project status
+//! # Native library and Cargo features
 //!
-//! This crate targets broad OpenColorIO 2.5 coverage. The low-level FFI and
-//! safe-wrapper layers are available for most of the exposed OCIO 2.5 surface,
-//! while release hardening and long-tail behavioral validation are still in
-//! progress.
+//! The default (`auto`) uses an installed OCIO from 2.4.1 through 2.6.x if
+//! discovered and builds the included 2.6.0 otherwise. Use `system` to require
+//! an installed library or `bundled` to build from source. For interface tests
+//! without color processing, disable default features and enable `stub`.
 //!
-//! # Build modes
-//!
-//! | Mode | Feature flag | Notes |
-//! |------|-------------|-------|
-//! | **Stub** (default) | `--no-default-features` | APIs return safe defaults; no real color management |
-//! | **System** | `--features system` | Requires installed OpenColorIO and pkg-config |
-//! | **Bundled** | `--features bundled` | Builds vendored OCIO; static linking by default |
-//!
-//! Set `OCIO_RS_LINK=dynamic` for shared linking. With neither backend feature
-//! nor legacy environment override, the backend is stub and performs no color
-//! processing. `OCIO_RS_ENABLE_REAL=0/1` remains a legacy override.
-//!
-//! ```bash
-//! # Stub mode (CI, API-shape testing)
-//! cargo build
-//!
-//! # Bundled real-OCIO build
-//! cargo build --features bundled
-//!
-//! # Use an installed OCIO
-//! OCIO_INSTALL_DIR=/path/to/ocio cargo build --features system
-//! ```
-//!
-//! # Crate-level helpers
-//!
-//! Free functions such as [`current_config`], [`set_current_config`],
-//! [`version`], and [`clear_all_caches`] operate on the process-global OCIO
-//! config. Use them when your application maintains a single shared config
-//! rather than passing `Config` handles through every call site.
-//!
-//! [`ocio_sys`]: crate::ocio_sys
+//! The default Rust API targets 2.4.1. Enable `v2_5` for 2.5.1 interfaces
+//! or `v2_6` for 2.6 interfaces (includes `v2_5`). For C ABI calls and
+//! native interop contracts, see [`ocio_sys`].
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![allow(
@@ -145,16 +108,15 @@ pub use look::Look;
 pub use named_transform::NamedTransform;
 pub use processor::{
     CPUProcessor, DynamicProperty, GPUProcessor, GpuShaderCreator, GpuShaderDesc,
-    GpuShaderDescView, GpuTexture2D, GpuTexture3D, GpuTextureChannel, GpuTextureDimensions,
-    GpuUniform, GpuUniformCache, GpuUniformCopy, GpuUniformType, GpuUniformValue,
-    PackedConversionLayout, PackedImageLayout, PlanarByteLayout, PlanarBytes, PlanarBytesMut,
-    PlanarF32Layout, Processor, SignedPlanarByteLayout, SignedPlanarBytes, SignedPlanarBytesMut,
-    StaticCPUProcessor, TextureInfo,
+    GpuShaderDescView, GpuTexture2D, GpuTexture3D, GpuTexture3DInfo, GpuTextureChannel,
+    GpuTextureDimensions, GpuUniform, GpuUniformCache, GpuUniformCopy, GpuUniformType,
+    GpuUniformValue, PackedConversionLayout, PackedImageLayout, PlanarByteLayout, PlanarBytes,
+    PlanarBytesMut, PlanarF32Layout, Processor, SignedPlanarByteLayout, SignedPlanarBytes,
+    SignedPlanarBytesMut, StaticCPUProcessor, TextureInfo,
 };
 pub use processor::{
-    PersistentPolicyCreator, ShaderCacheIdPolicy, ShaderClonePolicy, ShaderCodeSection,
-    ShaderCreatorOptions, ShaderExtractionHooks, ShaderFinalizeControl, ShaderLifecycle,
-    ShaderSections, ShaderTexture, ShaderTextureAction, ShaderTextureControl, ShaderTexturePolicy,
+    ShaderCodeSection, ShaderCreatorOptions, ShaderExtractionHooks, ShaderFinalizeControl,
+    ShaderLifecycle, ShaderSections, ShaderTexture, ShaderTextureAction, ShaderTexturePolicy,
     ShaderUniform, ShaderUniformAction, ShaderUniformControl, ShaderUniformGetter,
     ShaderUniformRegistration,
 };
@@ -238,7 +200,7 @@ fn compute_hash_callback_update_lock() -> &'static Mutex<()> {
     LOCK.get_or_init(|| Mutex::new(()))
 }
 
-unsafe extern "C" fn rust_logging_callback(message: *const i8) {
+unsafe extern "C" fn rust_logging_callback(message: *const std::ffi::c_char) {
     if message.is_null() {
         return;
     }
@@ -857,14 +819,17 @@ pub fn set_logging_level_to_override(level: crate::LoggingLevel) {
 /// The caller must meet the synchronization requirements of [`try_current_config`].
 ///
 /// ```compile_fail
-/// let _ = ocio_rs::processor_cache_flags(); // Reads a native global snapshot.
+/// let _ = ocio_rs::processor_cache_flags(); // Reads native global state.
 /// ```
 pub unsafe fn processor_cache_flags() -> crate::ProcessorCacheFlags {
-    unsafe { try_const_current_config() }
-        .ok()
-        .flatten()
-        .and_then(|config| config.processor_cache_flags().ok())
-        .unwrap_or(crate::ProcessorCacheFlags(0))
+    unsafe { read_current_processor_cache_flags() }.unwrap_or(crate::ProcessorCacheFlags(0))
+}
+
+unsafe fn read_current_processor_cache_flags() -> Result<crate::ProcessorCacheFlags> {
+    clear_last_error();
+    let flags = unsafe { ocio_sys::ocio_current_config_get_processor_cache_flags() };
+    ocio_call_status()?;
+    Ok(crate::ProcessorCacheFlags(flags as u32))
 }
 
 /// Updates the processor cache flags on the current global config, if any.
@@ -898,12 +863,12 @@ pub unsafe fn set_processor_cache_flags(flags: crate::ProcessorCacheFlags) {
 /// let _ = ocio_rs::try_set_processor_cache_flags(ocio_rs::ProcessorCacheFlags::DEFAULT);
 /// ```
 pub unsafe fn try_set_processor_cache_flags(flags: crate::ProcessorCacheFlags) -> Result<()> {
-    if let Some(current) = unsafe { try_const_current_config()? } {
-        if current.processor_cache_flags()? != flags {
-            let config = current.create_editable_copy()?;
-            config.try_set_processor_cache_flags(flags.0 as i32)?;
-            try_set_current_config(&config)?;
-        }
+    if unsafe { read_current_processor_cache_flags()? } == flags {
+        return Ok(());
+    }
+    if let Some(config) = unsafe { try_current_config()? } {
+        config.try_set_processor_cache_flags(flags.0 as i32)?;
+        try_set_current_config(&config)?;
     }
     Ok(())
 }
@@ -912,7 +877,7 @@ pub(crate) fn cstring(value: impl AsRef<str>) -> Result<CString> {
     CString::new(value.as_ref()).map_err(|_| OcioError::InteriorNul)
 }
 
-pub(crate) unsafe fn cstr_to_opt_string(ptr: *const i8) -> Option<String> {
+pub(crate) unsafe fn cstr_to_opt_string(ptr: *const std::ffi::c_char) -> Option<String> {
     if ptr.is_null() {
         None
     } else {
@@ -922,7 +887,7 @@ pub(crate) unsafe fn cstr_to_opt_string(ptr: *const i8) -> Option<String> {
 
 // v2.5.1 compat: accept *mut c_void (new return type for many getter functions)
 pub(crate) unsafe fn cstr_from_mut(ptr: *mut c_void) -> Option<String> {
-    cstr_to_opt_string(ptr as *const i8)
+    cstr_to_opt_string(ptr as *const std::ffi::c_char)
 }
 
 pub(crate) fn clear_last_error() {
