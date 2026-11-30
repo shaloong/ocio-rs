@@ -1,4 +1,55 @@
-# Migration Notes
+# Migration guide
+
+[中文](MIGRATION_zh-CN.md) · [Changelog](../CHANGELOG.md)
+
+## 0.5.0
+
+Update `ocio-rs` to `"0.5"`. If you depend on `ocio-sys` directly, update it
+to the same version.
+
+### Backend and version selection
+
+The default changes from a test stub to native color processing. For a normal
+application, remove `OCIO_RS_ENABLE_REAL=1` and leave default features enabled.
+Cargo uses a compatible system OCIO (2.4.1 through 2.6.x) or builds the
+included 2.6.0. Building the included sources requires C++17 and CMake 3.17+.
+
+- **System packages and plugins:** Keep `system` if the application must use
+  an installed library. With defaults disabled and no backend selected, the
+  build also requires an installation.
+- **Version-specific code:** Keep or add `v2_5` (minimum OCIO 2.5.1) or
+  `v2_6` (minimum 2.6.0). These features work with automatic selection.
+- **Custom sources:** Set `OCIO_SOURCE_DIR` with `bundled` and leave
+  `OCIO_INSTALL_DIR` unset. A missing source directory is now a build error.
+- **Stub tests:** Replace plain `--no-default-features` or
+  `OCIO_RS_ENABLE_REAL=0` with `--no-default-features --features stub`.
+  Run stub and native checks separately: Cargo unifies features, so
+  `--all-features` would enable conflicting backends.
+
+### Windows shared library lookup
+
+The build no longer copies DLLs into Cargo's output directory. When linking
+with `OCIO_RS_LINK=dynamic`, add the OCIO installation's `bin` and dependency
+DLL directories to `PATH` before launching tests or applications.
+
+### GPU creator policies
+
+`PersistentPolicyCreator`, `ShaderCacheIdPolicy`, `ShaderClonePolicy`,
+`ShaderTextureControl` and their dedicated C ABI functions have been removed.
+Ordinary descriptor extraction and synchronous hooks are unchanged.
+
+| If your code used a persistent policy to… | Use in 0.5 |
+| --- | --- |
+| Reuse Rust state | Keep the state in the application and pass it to `try_extract_with_hooks` on each call. |
+| Select texture storage or bindings | Pass a closure to `try_extract_with_texture_control`; `ShaderTexturePolicy` remains available for one extraction. |
+| Set a known cache ID | Supply it in `ShaderCreatorOptions` for that extraction. |
+| Retain a native creator or override virtual `getCacheID()` / `clone()` | Import a C++ creator with `GpuShaderCreator::from_native_shared_ptr` and call `GPUProcessor::try_extract_to_creator`. The C++ ABI must match the linked OCIO. |
+
+### Portable C character types
+
+In direct `ocio-sys` calls and callbacks, change explicit C `char` types from
+`i8` to `std::ffi::c_char`. This matches targets where C `char` is unsigned,
+including Linux ARM64. Byte buffers remain `u8`.
 
 ## 0.4.0
 
@@ -29,9 +80,8 @@ pointer-encoded texture indices now report an error instead of narrowing.
 
 `FixedFunctionTransform::try_style` and `GpuShaderDesc::try_language` report
 native values unavailable at the enabled interface level. Their existing
-infallible counterparts retain their compatibility fallbacks. A persistent
-GPU creator may opt into `ShaderCacheIdPolicy` for a single extraction; the
-caller remains responsible for stable cache identity and resource cleanup.
+infallible counterparts retain their compatibility fallbacks. In 0.4.0,
+`ShaderCacheIdPolicy` supported dynamic cache IDs; see the migration above.
 
 ### Packed image pointer-step padding
 
@@ -77,9 +127,7 @@ crate) may use the corresponding `unsafe` `_unchecked` functions instead.
 
 The supported native range is extended to `>= 2.4.1, < 2.7`. Enable `v2_6`
 for the 2.6 API; it also enables `v2_5` and requires OpenColorIO 2.6.0 or
-newer. Installing 2.6 does not enable this Cargo feature automatically. See
-the README for backend selection and external GPU LUT limitations.
-The 0.3.0 section below describes that release's original compatibility range.
+newer. Installing 2.6 does not enable this Cargo feature automatically. See the [GPU LUT compatibility note](../STATUS.md#gpu-lut-compatibility) for external builds.
 
 ### Processor thread confinement
 
@@ -100,9 +148,31 @@ Global configuration snapshot getters and global processor-cache flag helpers
 now require `unsafe`. Coordinate calls with independent native OCIO users;
 external proxies and custom-transform state retained by a snapshot also need
 safe synchronization throughout the lifetime of that snapshot and its derived
-objects. The detailed global-configuration and native-copy contracts are
-described in [Config processors and file rules](#config-processors-and-file-rules)
-and in the API documentation.
+objects. See the safety contracts on each function for native-copy and shared-handle lifetimes.
+
+### Editable copies and callbacks
+
+Config lookups for color spaces, looks, named transforms, view transforms,
+contexts and rules return editable copies. Reattach edits to update a parent.
+Use the corresponding `try_const_*` accessor to share read-only data.
+Processor metadata getters also return editable copies. For a baker, use
+`Baker::const_config` to read its configuration without copying it.
+
+Explicitly install an edited global config with `try_set_current_config`.
+If using `try_current_config_native_copy`, coordinate access to shared
+group-transform children for the lifetime of the copy and derived handles.
+With `try_const_current_config_shared`, synchronization covers the retained
+global config and all derived handles.
+
+Installing or resetting a process-global compute-hash callback requires
+`unsafe`: exclude concurrent native file hashing while replacing it.
+Update custom `ConfigIOProvider` implementations to return `Cow` and the fast
+LUT hash as bytes. A custom `ShaderExtractionHooks::assemble` returns
+`Option<String>`; return `None` to use the native assembler. Exhaustive
+matches on `OcioError` must handle `MissingFile`.
+
+For OCIOZ output, use `Config::archive_to_bytes()` or `archive_to_writer()`;
+use `Config::serialize()` for YAML text.
 
 ## 0.3.0
 
@@ -119,7 +189,7 @@ ocio-rs = { version = "0.3", features = ["system"] }
 # For a source build: features = ["bundled"]
 ```
 
-The default without backend features or legacy overrides is stub mode, which
+In 0.3, the default without backend features or legacy overrides was stub mode, which
 does not process colors. `system` requires an installed compatible library;
 `bundled` builds vendored sources and takes precedence when both are enabled.
 Real backend failures are fatal. `OCIO_INSTALL_DIR` explicitly requests a real
@@ -172,241 +242,19 @@ pkg-config on Windows. Vendored minizip-ng uses the bundled classic zlib even
 on hosts that provide zlib-ng. Real-OCIO tests are reported as ignored in stub
 mode; a successful stub run does not validate native runtime behavior.
 
-The sections below describe earlier releases, not the current backend contract.
-
 ## 0.2.0
 
-`0.2.0` is the first broadly usable OCIO 2.5 cleanup release for `ocio-rs`.
-It aligns the safe Rust layer with OpenColorIO 2.5.2 instead of preserving
-previously generated compatibility shims that did not reflect real upstream
-behavior.
-
-`0.2.0` should be treated as a practical early-usable version: core OCIO 2.5
-Rust bindings are broadly present, bridge-backed, and usable for early
-adopters, while deeper edge-case reliability work continues into follow-up
-releases. It is not yet claiming to be a drop-in replacement for every C++
-OpenColorIO workflow or every edge-case production environment.
-
-### GPU shader descriptors
-
-`GpuShaderDesc` now exposes typed GPU resources:
-
-- Use `textures_2d()` / `texture_2d(index)` for 1D/2D texture metadata and values.
-- Use `textures_3d()` / `texture_3d(index)` for 3D texture metadata and values.
-- Use `uniforms()` / `uniform(index)` for uniform metadata and current values.
-- `texture_values(index)` now returns an owned `Vec<f32>`.
-- `num_uniforms()`, `num_textures()`, `num_3d_textures()`, and binding-index APIs return concrete Rust integer types instead of pointer-shaped compatibility values.
-
-The old pointer-shaped GPU descriptor methods were not reliable in real OCIO mode and should not be used by application code.
-
-Bundled runtime validation now also exercises real shader extraction. In the
-current Rust wrapper semantics:
-
-- descriptor configuration such as language, function name, pixel name, and
-  resource prefix round-trips through the safe API surface;
-- extracted shader text, uniforms, and textures are validated through the
-  structured accessors;
-- `clone_desc()` preserves descriptor configuration, but it should not be
-  treated as a guaranteed deep copy of already-extracted shader payloads.
-
-### View transforms
-
-`ViewTransform` is now modeled as OpenColorIO defines it:
-
-- Create it with `ViewTransform::create(ReferenceSpaceType)`.
-- Read/write the transform in a specific `ViewTransformDirection` with `transform(direction)` and `set_transform(transform, direction)`.
-- Use category APIs: `has_category`, `add_category`, `remove_category`, `num_categories`, `category(index)`, and `clear_categories`.
-
-Display/view/looks/rule helpers were removed from `ViewTransform`. Use `DisplayViewTransform` for display/view mappings.
-
-### Processor metadata
-
-`ProcessorMetadata` is now modeled as its own safe Rust wrapper instead of
-being conflated with `FormatMetadata`. Use `Processor::processor_metadata()`
-to obtain it; bundled coverage validates standalone file/look mutation plus
-metadata extraction from a real processor.
-
-Metadata obtained from `Processor::processor_metadata` is now an independent
-editable copy. Use `try_const_processor_metadata` to share the native immutable
-metadata without copying its entries.
-
-Processor format-metadata getters now return independent editable trees. Use
-`try_const_format_metadata` or `try_const_transform_format_metadata` to inspect
-shared native metadata without copying; const child handles keep the processor
-alive independently.
-
-### Config processors and file rules
-
-Color-space lookup on `Config` and `ColorSpaceSet` returns an independent
-editable copy. To apply edits, register that copy back with the parent. For
-shared read-only access without copying the native object, use
-`try_const_color_space`; its `name` and `description` borrow native text, and
-`create_editable_copy` creates an editable object on demand.
-
-Transform getters on color spaces, looks, named transforms and view transforms
-now return editable copies. Use the corresponding `try_const_transform` (or
-`try_const_inverse_transform` on a look) for shared read-only access and direct
-processor creation. Reassign editable copies to their parent to apply changes.
-
-`Config::current_context` now returns an independent editable copy. Use
-`try_const_current_context` for a shared read-only context; context text queries
-return owned strings because the configuration can change the underlying state.
-
-Global snapshot getters (`current_config`, `get_current_config`,
-`try_current_config`, and `try_const_current_config`) and the global processor
-cache flag helpers now require `unsafe`. OCIO's config copy reads lazy caches
-that other native OCIO users may update through const handles. During each call,
-the application must prevent independent native code from accessing a config
-that may be current or mutating objects retained by it; a Rust-only lock cannot
-synchronize independent C++ users.
-Coordinate global cache-flag read/modify/write operations with other global
-writes as well. OCIO may retain external IO proxies or custom-transform state
-in a snapshot; throughout the lifetime of the snapshot and derived objects,
-including any config installed from it, the caller must ensure those external
-objects support concurrent use or synchronize access to them. Rust-managed IO
-providers already require `Send + Sync`.
-
-Global snapshot getters and safe setters detach mutable group-transform
-children. `try_current_config_native_copy` makes OCIO's native editable copy
-without detaching group children; its unsafe contract requires coordination of
-those shared children for the returned config and derived handles' lifetimes.
-For shared-global semantics without a snapshot copy,
-`try_const_current_config_shared` is unsafe and its stronger synchronization
-requirement lasts for the retained handle and any derived handles. Explicitly
-install an edited config with `try_set_current_config`.
-
-Config look, named-transform and view-transform getters return independent
-editable copies. Register edits back into the config. For shared read-only
-objects, use `try_const_look`, `try_const_named_transform`, or
-`try_const_view_transform`.
-
-Config file-rules and viewing-rules getters now return editable copies. Reattach
-an edited copy with the respective setter. `try_const_file_rules` and
-`try_const_viewing_rules` offer shared read-only access without a rules copy.
-
-The high-level `Config::processor`, `Config::processor_with_context`, and `Config::processor_from_configs` wrappers now call the real OCIO processor APIs.
-
-`Config::serialize()` returns `Result<Option<String>>` containing OCIO YAML.
-OCIOZ archives are binary: use `Config::archive_to_bytes()` or
-`Config::archive_to_writer()`. The deprecated text archive methods now return
-an error for binary data rather than silently truncating it. The owned-output
-methods return `Ok(None)` in stub mode and surface native errors.
-
-`color_space_from_filepath_by_ref_type` has been replaced by:
-
-```rust
-let (color_space, rule_index) = config
-    .color_space_from_filepath_with_rule_index(path)
-    .expect("file rules should resolve a color space");
-```
-
-This matches OCIO's file-rule model and returns the matching rule index alongside the resolved color-space name.
-
-The old `get_color_space_from_filepath_by_ref_type()` entry point remains only as a deprecated compatibility alias. Prefer `color_space_from_filepath_with_rule_index()` when you need file-rule resolution details, or `color_space_from_filepath()` when you only need the resolved color-space name.
-
-### Grading and LUT transforms
-
-`GradingPrimaryTransform::create(style)` and `GradingToneTransform::create(style)` now construct real OCIO transforms with the requested style. `value()` and `set_value()` copy real OCIO grading fields instead of returning default zero data.
-
-`GradingRGBCurveTransform::create(style)` and `GradingHueCurveTransform::create(style)` now construct real OCIO transforms. Hue curves now use `HueCurveType` and `HSYTransformStyle`; they no longer reuse `RGBCurveType` or expose the non-OCIO `bypass_lin_to_log` helper. The `DynamicProperty::grading_hue_curve_*` methods use `HueCurveType` for the same reason.
-
-`Lut1DTransform::set_length` and `Lut3DTransform::set_grid_size` now pass concrete integer values through the C ABI.
-
-### Fixed functions and log camera
-
-`FixedFunctionStyle` now matches the OpenColorIO 2.5.2 enum values exactly. Existing code that persisted integer enum discriminants must migrate those values instead of reusing old integer data.
-
-`FixedFunctionTransform::create_with_params` now follows OCIO validation. Pass parameters only to styles that accept them, for example `FixedFunctionStyle::Rec2100Surround` with one gamma parameter.
-
-`LogCameraTransform::create(lin_side_break_values)` now passes the break values into `LogCameraTransform::Create`; the argument is no longer ignored.
-
-### Built-in configs
-
-`BuiltinConfigRegistry::config_by_name` and `config_by_index` now return an actual `Config` created via `Config::CreateFromBuiltinConfig`.
-
-Use `config_yaml_by_name` or `config_yaml_by_index` when you need the raw built-in YAML text.
-
-### Baker output
-
-`Baker::bake()` now truly treats its argument as a filesystem path in Rust space. The OCIO stream output is collected with `Baker::bake_to_string()` first and then written to disk by Rust. `bake_to_string()` returns `Result<Option<String>>`: `Ok(None)` is reserved for stub mode and OCIO bake failures are returned as `Err`.
-
-The older ABI wiring passed a path pointer into an `ostream*` slot, which was not reliable in real OCIO mode.
-
-### Group transform writing
-
-`GroupTransform` now has a safe `write_to_string(&Config, format_name)` helper for OCIO's serialized transform output.
-
-The old low-level `write(...)` entry point remains `unsafe` for callers that need to provide raw ABI objects directly.
-
-### Grading curve values
-
-`GradingRGBCurveTransform` and `GradingHueCurveTransform` now expose safe Rust value snapshots:
-
-- Use `value()` to read the curve data into Rust structs.
-- Use `set_value(&...)` to replace the curve data from Rust structs.
-
-The old raw handle accessors are now explicitly named as raw/deprecated escape hatches instead of looking like the primary API.
-
-### Raw ABI escape hatches
-
-Several APIs that still require OCIO-owned external objects remain available, but are now explicitly marked as deprecated/raw escape hatches in the Rust layer instead of looking like ordinary safe wrappers.
-
-This includes viewing-rules handles, config-IO proxy handles, legacy context-var pointer overloads, raw CPU image-descriptor entry points, and raw GPU shader-creator extraction.
-
-Additional compatibility aliases such as `GradingPrimaryTransform::copy_value`, `GradingPrimaryTransform::set_value_from_f64`, `GradingToneTransform::copy_value`, and `GradingToneTransform::set_value_from_f64` are also deprecated in favor of the clearer `value()` / `set_value(...)` methods.
-
-The same cleanup now applies to the remaining C-style compatibility entry points in processor wrappers. Prefer `CPUProcessor::apply_rgb_packed_bit_depth` / `apply_rgba_packed_bit_depth` with the `BitDepth` enum, `CPUProcessor::dynamic_property` / `has_dynamic_property_kind` with `DynamicPropertyType`, and the structured `GpuShaderDesc` accessors such as `uniform()`, `uniforms()`, `texture_2d()`, `textures_2d()`, `texture_3d()`, and `textures_3d()`.
-
-On `Config`, the older `get_processor_v*` overload naming is also being phased out where clearer Rust names now exist. Prefer `processor()`, `processor_with_context()`, `processor_display()`, `processor_display_with_context()`, `processor_from_transform_default_direction()`, `processor_from_transform()`, `processor_from_transform_with_context()`, `processor_named_transform()`, `processor_named_transform_with_context()`, `processor_named_transform_name()`, and `processor_named_transform_name_with_context()`.
-
-The same cleanup now applies to the long-lived transform metadata aliases. `format_metadata_v1()` / `format_metadata_v2()` and `GroupTransform::get_transform_v1()` remain available for compatibility, but should be treated as deprecated aliases for `format_metadata()` and `transform()`.
-
-`GroupTransform` itself now follows the same naming style as the rest of the wrapper layer: prefer `transform(index)` over `get_transform()` / `get_transform_v1()`.
-
-Processor and config enumeration wrappers are also converging on clearer Rust names. Prefer `Processor::optimized_processor_bitdepth()`, `Processor::optimized_cpu_processor_bitdepth()`, `GPUProcessor::extract_shader_info()`, `Config::num_color_spaces()`, `Config::color_space_name_by_index()`, `Config::num_named_transforms()`, and `Config::named_transform_name_by_index()` over the legacy `*_v1` compatibility aliases.
-
-Display/view configuration is following the same pattern. Prefer `Config::default_view()`, `num_views()`, `view()`, `add_display()`, `add_display_view_detailed()`, `virtual_display_num_views()`, and `virtual_display_view()` over the older `get_*_v1`, `get_*_v2`, and `add_display_view_v1/v2` compatibility names unless you explicitly need those OCIO-shaped overloads.
-
-The same applies to active-display and display-enumeration helpers: prefer `active_display()`, `active_view()`, `num_displays_all()`, `display_all()`, and `display_all_index()` over the old `get_active_*` and `get_*_all` names.
-
-The multi-config processor overloads now have descriptive Rust names as well. Prefer `processor_from_color_spaces()`, `processor_from_configs_with_contexts()`, `processor_from_configs_with_interchange()`, `processor_from_configs_with_contexts_and_interchange()`, `processor_from_configs_to_display()`, `processor_from_configs_to_display_with_contexts()`, `processor_from_configs_to_display_with_interchange()`, and `processor_from_configs_to_display_with_contexts_and_interchange()` over the old `get_processor_v1` and `get_processor_from_configs_v*` numbering.
-
-The same naming cleanup now applies to common lookup helpers. Prefer `color_space()`, `color_space_index()`, `look()`, `named_transform()`, `named_transform_index()`, `view_transform()`, `processor_to_builtin_color_space()`, and `processor_from_builtin_color_space()` over the older `get_*` variants when updating call sites for `0.2`.
-
-Crate-level and utility entry points are following the same pattern. Prefer `current_config()`, `Config::config_io_proxy()`, `Context::config_io_proxy()`, `Baker::num_formats()`, `Baker::format_name_by_index()`, and `Baker::format_extension_by_index()` over the corresponding `get_*` compatibility names.
-
-`GpuShaderDesc` is receiving the same treatment around lightweight value accessors. Prefer `uniform_value_count()`, `uniform_values_f32()`, `uniform_values_i32()`, `texture_value_count()`, `texture_3d_value_count()`, `texture_3d_values()`, and `texture_3d_shader_binding_index()` over the remaining `get_*` / `copy*` compatibility helpers when migrating `0.2` call sites.
-
-Dynamic-property discovery is being normalized toward typed enums as well. Prefer `Processor::has_dynamic_property_kind()` and `CPUProcessor::has_dynamic_property_kind()` with `DynamicPropertyType` over raw integer-based checks when updating `0.2` call sites.
-
-Bundled runtime validation now covers the common exposure path as well:
-
-- `Processor::dynamic_property(DynamicPropertyType::Exposure)` exposes the
-  dynamic value used to seed new `CPUProcessor` instances;
-- each created `CPUProcessor` owns its own runtime dynamic-property state after
-  creation and can drive actual CPU pixel results through
-  `CPUProcessor::dynamic_property(...)`.
-
-CPU execution helpers are now covered beyond smoke tests in bundled mode.
-`CPUProcessor::apply_rgb(a)_pixels` and
-`CPUProcessor::apply_rgb(a)_packed_bit_depth(..., BitDepth::F32, ...)` are
-validated against real matrix processors, including stride-preserving behavior
-for padded RGB/RGBA buffers.
-
-Display/view metadata helpers are following the same path. Prefer `display_view_rule()`, `display_view_description()`, `default_view_transform_name()`, `virtual_display_view_transform_name()`, `virtual_display_view_color_space_name()`, `virtual_display_view_looks()`, `virtual_display_view_rule()`, and `virtual_display_view_description()` over the corresponding `get_*` forms.
-
-The remaining view overloads now have descriptive Rust names as well. Prefer `default_view_with_color_space()`, `num_views_with_color_space()`, `view_with_color_space()`, `num_views_by_reference_space()`, and `view_by_reference_space()` over `get_default_view_v1`, `get_num_views_v1`, `get_view_v1`, `get_num_views_v2`, and `get_view_v2`.
-
-The same treatment now applies to `Config` helpers that require external OCIO config, interchange, view, or virtual-view descriptor pointers. They remain available for ABI interop, but are no longer presented as normal Rust-native APIs.
-
-### Bundled builds
-
-Bundled Windows builds now force a Release CMake profile and link against Release transitive libraries where available. This avoids Debug CRT mismatches when Rust tests run against the bundled OCIO build.
-
-The 0.2 release packaged the OpenColorIO source tree and transitive dependencies
-for offline bundled builds. See the 0.3.0 section above for the current backend
-selection and optional GPU metadata contracts.
-
-### Legacy GPU optimization
-
-`Processor::optimized_legacy_gpu_processor()` remains available for OCIO's older LUT-baking GPU path, but it is now deprecated in the Rust API. Prefer `optimized_gpu_processor()` or `default_gpu_processor()` for OCIO 2.5 workflows.
+This release aligned the wrappers with OCIO 2.5.2. For older call sites:
+
+| Area | Migration |
+| --- | --- |
+| GPU resources | Use `textures_2d()`, `textures_3d()` and `uniforms()` for typed resources. `texture_values()` returns an owned vector. `clone_desc()` preserves configuration; extract shader resources into the new descriptor as needed. |
+| Display and view transforms | Construct `ViewTransform` with a `ReferenceSpaceType` and specify `ViewTransformDirection` when reading or writing a transform. Use `DisplayViewTransform` for display/view mappings. |
+| Config and metadata | Get `ProcessorMetadata` from `Processor::processor_metadata()`. Use `color_space_from_filepath_with_rule_index()` when the matched file rule matters. Registry `config_by_name()` returns a config; `config_yaml_by_name()` returns text. |
+| Grading and LUTs | Read and write curve snapshots with `value()` and `set_value()`. Hue curves use `HueCurveType` and `HSYTransformStyle`. LUT lengths and grid sizes take integers. |
+| Fixed functions | Migrate stored numeric `FixedFunctionStyle` values to OCIO 2.5.2 values. Pass parameters only to styles that accept them. |
+| Output | Pass a file path to `Baker::bake()`. Use `GroupTransform::write_to_string()` for serialized transform text. |
+
+For legacy numbered overloads and raw accessors, use the replacement named
+in the method's deprecation notice. See the [changelog](../CHANGELOG.md) for
+the release-by-release API history or the [archived migration guide](https://github.com/shaloong/ocio-rs/blob/v0.4.0/docs/MIGRATION.md#020) for the full 0.2 method list.
