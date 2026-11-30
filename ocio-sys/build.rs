@@ -744,7 +744,16 @@ const WINDOWS_TRANSITIVE_STATIC_LIBRARIES: &[&[&str]] = &[
     &["Imath-3_2", "Imath-3_2_d", "Imath-3_1", "Imath-3_1_d"],
     &["pystring"],
     &["libminizip-ng", "minizip-ng", "libminizip", "minizip"],
-    &["zlibstatic", "zlib", "zlibstaticd", "zlibd"],
+    &[
+        "zlibstatic",
+        "libzs",
+        "zs",
+        "zlib",
+        "zlibstaticd",
+        "libzsd",
+        "zsd",
+        "zlibd",
+    ],
 ];
 
 const UNIX_TRANSITIVE_STATIC_LIBRARIES: &[&[&str]] = &[

@@ -3,18 +3,9 @@
 
 cmake_minimum_required(VERSION 3.14)
 
-if(POLICY CMP0074)
-  cmake_policy(SET CMP0074 NEW)
-endif()
-
-if(POLICY CMP0077)
-  # enable variables set outside to override options
-  cmake_policy(SET CMP0077 NEW)
-endif()
-
 # Imath version
 
-project(Imath VERSION 3.2.1 LANGUAGES C CXX)
+project(Imath VERSION 3.2.3 LANGUAGES C CXX)
 
 set(IMATH_VERSION_RELEASE_TYPE "" CACHE STRING "Extra version tag string for Imath build, such as -dev, -beta1, etc.")
 

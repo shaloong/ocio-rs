@@ -43,7 +43,7 @@ if(NOT ZLIB_FOUND AND OCIO_INSTALL_EXT_PACKAGES AND NOT OCIO_INSTALL_EXT_PACKAGE
         set(ZLIB_VERSION ${ZLIB_FIND_VERSION})
     endif()
 
-    # Bundled sources may be older than the upstream recommended version.
+    # Bundled sources may differ from the upstream recommended version.
     # Use their declared version when selecting the actual output names.
     if(DEFINED OCIO_RS_LOCAL_DEPS_DIR AND EXISTS "${OCIO_RS_LOCAL_DEPS_DIR}/zlib/CMakeLists.txt")
         set(_ZLIB_VERSION_FILE "${OCIO_RS_LOCAL_DEPS_DIR}/zlib/zlib.h")
@@ -52,7 +52,7 @@ if(NOT ZLIB_FOUND AND OCIO_INSTALL_EXT_PACKAGES AND NOT OCIO_INSTALL_EXT_PACKAGE
     endif()
     if(_ZLIB_VERSION_FILE)
         file(STRINGS "${_ZLIB_VERSION_FILE}" _ZLIB_VERSION_LINE REGEX "^#define ZLIB_VERSION ")
-        if(_ZLIB_VERSION_LINE MATCHES "^#define ZLIB_VERSION[ \t]+\"([0-9]+\\.[0-9]+\\.[0-9]+)\"")
+        if(_ZLIB_VERSION_LINE MATCHES "^#define ZLIB_VERSION[ \t]+\"([0-9]+\\.[0-9]+(\\.[0-9]+)?)\"")
             set(ZLIB_VERSION "${CMAKE_MATCH_1}")
         else()
             message(FATAL_ERROR "Cannot determine the bundled zlib source version")
@@ -63,6 +63,9 @@ if(NOT ZLIB_FOUND AND OCIO_INSTALL_EXT_PACKAGES AND NOT OCIO_INSTALL_EXT_PACKAGE
         if(ZLIB_VERSION VERSION_LESS "1.3.2")
             set(_ZLIB_LIB_NAME "zlib")
             set(_ZLIB_STATIC_LIB_NAME "zlibstatic")
+        elseif(MSVC AND ZLIB_VERSION VERSION_GREATER_EQUAL "1.4")
+            set(_ZLIB_LIB_NAME "libz")
+            set(_ZLIB_STATIC_LIB_NAME "libzs")
         else()
             set(_ZLIB_LIB_NAME "z")
             set(_ZLIB_STATIC_LIB_NAME "zs")
@@ -113,6 +116,8 @@ if(NOT ZLIB_FOUND AND OCIO_INSTALL_EXT_PACKAGES AND NOT OCIO_INSTALL_EXT_PACKAGE
             -DCMAKE_INSTALL_LIBDIR=${_ZLIB_INSTALL_LIBDIR}
             -DZLIB_BUILD_EXAMPLES=OFF
             -DZLIB_BUILD_TESTING=OFF
+            -DZLIB_BUILD_SHARED=OFF
+            -DZLIB_BUILD_STATIC=ON
         )
 
         if(CMAKE_TOOLCHAIN_FILE)

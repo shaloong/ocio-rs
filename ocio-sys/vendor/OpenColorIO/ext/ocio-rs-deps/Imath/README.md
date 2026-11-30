@@ -30,7 +30,7 @@ or numerical analysis package.
 
 OpenEXR is a project of the [Academy Software
 Foundation](https://www.aswf.io). See the project's [governance
-policies](GOVERNANCE.md), [contribution guidelines](CONTRIBzuTING.md), and [code of conduct](CODE_OF_CONDUCT)
+policies](GOVERNANCE.md), [contribution guidelines](CONTRIBUTING.md), and [code of conduct](CODE_OF_CONDUCT.md)
 for more information.
 
 The OpenEXR project is dedicated to promoting a harassment-free
@@ -55,7 +55,7 @@ OpenEXR.
 Technical documentation for the Imath classes and functions can be found at
 https://imath.readthedocs.io.
 
-See the [Install](https://imath.readthedocs.io) instructions for
+See the [Install](https://imath.readthedocs.io/en/latest/install.html) instructions for
 how to download, install, or build Imath from source.
 
 If you encounter problems compiling code or building projects written

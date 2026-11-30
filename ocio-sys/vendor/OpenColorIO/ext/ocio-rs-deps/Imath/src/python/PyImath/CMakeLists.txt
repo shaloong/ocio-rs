@@ -206,22 +206,8 @@ add_library(PyImath::Config ALIAS PyImathConfig)
 
 if (IMATH_INSTALL)
 
-  if (NOT DEFINED PYTHON_INSTALL_DIR)
+  message(STATUS "installing ${PYIMATH_MODULE_NAME} module to ${PYTHON_INSTALL_DIR}")
 
-    #
-    # Set the PYTHON_INSTALL_DIR but only if it's not already set,
-    # which allows an externally-set value to take effect.
-    #
-  
-    set(PYTHON_INSTALL_DIR "lib/python${Python3_VERSION_MAJOR}.${Python3_VERSION_MINOR}/site-packages")
-    message(STATUS "installing ${PYIMATH_MODULE_NAME} module to ${PYTHON_INSTALL_DIR}")
-
-  else()
-
-    message(STATUS "installing ${PYIMATH_MODULE_NAME} module to ${PYTHON_INSTALL_DIR} (set externally)")
-  
-  endif()
-  
   #
   # Install the python module 
   #
@@ -272,9 +258,9 @@ if (IMATH_INSTALL)
 
     file(CREATE_LINK ${VERSIONED_LIB_FILENAME} ${CMAKE_CURRENT_BINARY_DIR}/${BASE_LIB_FILENAME} SYMBOLIC)
     if(WIN32)
-      set(INSTALL_DESTINATION ${CMAKE_INSTALL_FULL_BINDIR})
+      set(INSTALL_DESTINATION ${CMAKE_INSTALL_BINDIR})
     else()
-      set(INSTALL_DESTINATION ${CMAKE_INSTALL_FULL_LIBDIR})
+      set(INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR})
     endif()
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${BASE_LIB_FILENAME} DESTINATION ${INSTALL_DESTINATION})
     install(CODE "message(STATUS \"Creating symlink ${INSTALL_DESTINATION}/${BASE_LIB_FILENAME} -> ${VERSIONED_LIB_FILENAME}\")")
