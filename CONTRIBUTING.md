@@ -4,7 +4,8 @@ Thanks for your interest in `ocio-rs`.
 
 This project provides Rust bindings for OpenColorIO `>= 2.4.1, < 2.7`.
 The baseline API targets 2.4.1; `v2_5` enables API introduced in 2.5.1 and
-`v2_6` enables the 2.6 interface.
+`v2_6` enables the 2.6 interface. The default real backend is `auto` with the
+baseline interface; the bundled fallback is OpenColorIO 2.6.0.
 That means API additions are only part of the work: bridge correctness, runtime
 behavior, tests, release packaging, and documentation all matter.
 
@@ -32,8 +33,8 @@ The installed-library path supports OpenColorIO `>= 2.4.1, < 2.7`, raised to
 `>= 2.5.1, < 2.7` by `v2_5` and `>= 2.6.0, < 2.7` by `v2_6`. Set
 `OCIO_RS_LINK=dynamic` for shared linking.
 The default `auto` probes the system then builds bundled sources if necessary.
-With default features disabled, `system` is required unless `bundled` or
-`stub` is selected. Stub mode performs no color processing. `bundled` takes precedence over `system` when
+With no backend feature enabled, an installed library is required. Stub mode
+performs no color processing. `bundled` takes precedence over `system` when
 Cargo unifies both. Real backend failures never silently fall back to stub.
 `OCIO_INSTALL_DIR` supports both pkg-config metadata and the legacy
 `include`/`lib` layout. For bundled builds, set
@@ -68,7 +69,7 @@ cargo run --no-default-features --features stub --bin check_parity --quiet -- --
 If your change affects real OCIO behavior, also run:
 
 ```powershell
-cargo test --workspace --no-default-features --features bundled,v2_5 -- --test-threads=1
+cargo test --locked --workspace --no-default-features --features bundled,v2_6 -- --test-threads=1
 ```
 
 If your change affects packaging or vendored bundled sources, also validate:

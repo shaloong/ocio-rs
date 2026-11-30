@@ -7,9 +7,8 @@
 
 [OpenColorIO](https://opencolorio.org/) 的 Rust 绑定。
 
-0.4 支持 OpenColorIO `>= 2.4.1, < 2.7`；较新接口通过 `v2_5` 和 `v2_6`
-feature 启用。主要 safe wrapper、bundled real-OCIO 构建链路，以及
-核心 C++ API 桥接面已经基本到位，但发布加固与长尾行为验证仍在继续。
+0.5 默认优先使用兼容的系统 OpenColorIO（`>= 2.4.1, < 2.7`），找不到就构建随包
+提供的 2.6.0。默认 Rust 接口覆盖整个兼容范围；使用 2.6 新接口时启用 `v2_6`。
 
 > [English](../README.md)
 
@@ -26,22 +25,23 @@ feature 启用。主要 safe wrapper、bundled real-OCIO 构建链路，以及
   texture / uniform 插入
 - `CPUProcessor` 的 packed/pixels 执行路径，包括 `RGB(A)` buffer 的 stride 保持行为
 
-使用系统安装的 OpenColorIO：
+普通应用只需依赖 `ocio-rs = "0.5"`。必须链接已安装的 OpenColorIO 时：
 
 ```toml
 [dependencies]
-ocio-rs = { version = "0.4", features = ["system"] }
+ocio-rs = { version = "0.5", features = ["system"] }
 ```
 
 此配置使用系统安装的 OpenColorIO，适合发行版打包和 GStreamer 等插件。
 构建时设置 `OCIO_RS_LINK=dynamic` 可明确选择动态链接；同时需要安装 OCIO
-开发包和 `pkg-config`。需要源码构建时改用 `features = ["bundled"]`；
-仅在使用 2.5 新接口时额外启用 `"v2_5"`。
-从旧版本升级请阅读 [0.4 迁移说明](MIGRATION_zh-CN.md#040)。
+开发包和 `pkg-config`。源码构建用 `features = ["bundled"]`；按需启用
+`v2_5`（要求 2.5.1+）或 `v2_6`（要求 2.6.x）。从旧版本升级请阅读
+[0.5 迁移说明](MIGRATION_zh-CN.md#050)。
 
 ## 构建
 
-默认先探测兼容的系统 OCIO，未找到时构建 bundled 源码。真实后端失败会终止构建。
+默认先探测兼容的系统 OCIO，未找到时构建 bundled 2.6.0。
+源码构建需要 C++17 工具链及 CMake 3.17 或更新版本。真实后端失败会终止构建。
 **Stub 模式**需显式选择 `--no-default-features --features stub`：API 返回占位默认值，不执行颜色
 管理，仅用于接口验证。依赖真实 OCIO 的测试会报告 ignored，不能把 stub 绿灯
 当作真实颜色处理已通过验证。
@@ -73,10 +73,11 @@ OCIO_INSTALL_DIR=/path/to/ocio OCIO_RS_LINK=dynamic cargo build --features syste
 ```
 
 `OCIO_SOURCE_DIR` 仅在源码构建时使用；要强制使用该源码而不是优先使用兼容的
-系统库，请启用 `bundled`。
+系统库，请启用 `bundled` 且不设置 `OCIO_INSTALL_DIR`。显式指定无效源码目录
+会报错，不会偷偷使用 vendored 源码。安装前缀与强制源码构建不可同时指定。
 
 预装模式接受 OpenColorIO `>= 2.4.1, < 2.7`；启用 `v2_5` 时要求
-`>= 2.5.1, < 2.7`。系统依次通过 pkg-config 探测
+`>= 2.5.1, < 2.7`；`v2_6` 要求 `>= 2.6.0, < 2.7`。系统依次通过 pkg-config 探测
 `opencolorio` / `OpenColorIO`。`OCIO_INSTALL_DIR` 会把安装前缀下的
 `lib/pkgconfig`、`lib64/pkgconfig` 和 `share/pkgconfig` 加入搜索路径；对于没有
 `.pc` 文件的旧安装，传统的 `include`、`lib`、`lib64` 布局仍然可用。也可以直接
@@ -97,7 +98,8 @@ OCIO_INSTALL_DIR=/path/to/ocio OCIO_RS_LINK=dynamic cargo build --features syste
 `OCIO_RS_LINK` 默认是 `static`，以保持兼容性。如果 `OCIO_INSTALL_DIR` 指向的
 OpenColorIO 安装提供动态库，可以设置为 `dynamic`（也接受 `shared` 和 `dylib`）。
 运行程序时仍需确保系统 loader 能找到 OCIO 动态库，例如通过 `LD_LIBRARY_PATH`、
-`DYLD_LIBRARY_PATH`、`PATH`，或包管理器提供的运行时配置。
+`DYLD_LIBRARY_PATH`、`PATH`，或包管理器提供的运行时配置。Windows 构建不再
+复制 DLL 到 Cargo 的共享输出目录，请将安装的 `bin` 和依赖 DLL 路径加入 `PATH`。
 
 `ocio-sys` 包含当前 bundled 构建配置所需的上游 OpenColorIO 源码树
 以及传递依赖源码。打包后的 `ocio-sys` crate 会在发布审计中通过
@@ -118,12 +120,17 @@ OCIO_RS_LINK=dynamic cargo run --example native_smoke --features system
 
 ```text
 ocio-rs/
-├── ocio-sys/          C++ 桥接层 • stub/real 双模式 • 自动生成
+├── ocio-sys/          C ABI 桥接、Rust FFI 声明与原生构建
 ├── src/               安全 Rust 封装
-├── tools/generator/   代码生成器（从 OCIO 头文件生成）
+├── tools/generator/   从头文件生成供审查的初稿
 ├── tests/             集成测试
 └── benches/           性能基准
 ```
+
+颜色算法仍由 OpenColorIO 的 C++ 实现执行。C ABI 桥接类型、所有权和异常；安全
+Rust 层负责生命周期、错误和缓冲区校验，常规 CPU 缓冲区直接传给原生层，不复制。
+GPU 提取返回 shader 和资源数据，应用负责 GPU 编译、上传与执行。单次同步 Rust
+hooks 是可选路径，不影响普通 descriptor 提取。
 
 ## 兼容性
 
@@ -140,8 +147,8 @@ ocio-rs/
 | `v2_6`  | 2.6.0         |
 
 `v2_6` 包含 `v2_5`，开放显示和视图别名、色彩互操作 ID 查询、HDR 兼容检查、
-HMJ 变换与 CLF ID 元数据。使用已安装的 2.6 时选择 `system,v2_6`；
-选择 `bundled,v2_6` 可构建 vendored OpenColorIO 2.6.0 源码。
+HMJ 变换与 CLF ID 元数据。默认接口不因链接的库版本改变；`auto,v2_6` 会探测
+系统 2.6.x，找不到才构建 bundled 2.6.0。显式 `system` 不回退。
 该源码包含上游多行 GPU LUT 打包问题的修复；已安装库和
 外部源码不自动包含此修复。对尚未修复的外部库，如果 LUT 长度未知，可使用
 `GPUProcessor::try_extract_shader_info_checked`，或在自定义提取前调用
@@ -150,6 +157,7 @@ LUT 纹理，并要求探测和提取之间资源生成状态不变。普通提�
 
 | ocio-rs | OCIO   |
 | ------- | ------ |
+| 0.5.0   | v2.6.0 |
 | 0.4.0   | v2.5.2 |
 | 0.3.0   | v2.5.2 |
 | 0.2.1   | v2.5.2 |
@@ -157,7 +165,7 @@ LUT 纹理，并要求探测和提取之间资源生成状态不变。普通提�
 | 0.1.1   | v2.5.2 |
 | 0.1.0   | v2.5.1 |
 
-OCIO 版本升级流程：更新子模块 → 运行代码生成器 → 修复编译错误 → 发版。
+依赖版本和升级验证流程见[开发指南](DEVELOPMENT.md)。
 
 `main` 是默认分支和发布线；日常开发 PR 投向 `develop`，再由 `develop`
 晋级到 `main`。具体检查和分支规则见 [CONTRIBUTING.md](../CONTRIBUTING.md)。

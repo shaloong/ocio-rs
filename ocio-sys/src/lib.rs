@@ -1,3 +1,10 @@
+//! Low-level C ABI bindings to OpenColorIO. Prefer `ocio-rs` for safe typed
+//! handles, lifetimes, buffer validation, and native error conversion.
+//!
+//! The default `auto` backend probes for compatible system OpenColorIO,
+//! falling back to the vendored 2.6.0. `v2_5` and `v2_6` raise the API
+//! floor; `stub` is test-only and must be selected without defaults.
+
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![allow(
     non_snake_case,

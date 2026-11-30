@@ -13,7 +13,7 @@
 - [ ] `cargo test --workspace --no-default-features --features v2_5`
 - [ ] `cargo test --examples --no-default-features`
 - [ ] `cargo run --bin check_parity --quiet -- --check-l3`
-- [ ] `cargo test --workspace --no-default-features --features bundled,v2_5 -- --test-threads=1` (if real-OCIO behavior changed)
+- [ ] `cargo test --locked --workspace --no-default-features --features bundled,v2_6 -- --test-threads=1` (if real-OCIO behavior changed)
 - [ ] Release audit of packaged sources (if packaging or vendored bundled sources changed)
 
 ## Scope

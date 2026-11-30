@@ -1,12 +1,17 @@
 # Migration Notes
 
-## Windows shared library lookup
+## 0.5.0
+
+`ocio-rs` and `ocio-sys` move to 0.5 together. The normal dependency is
+`ocio-rs = "0.5"`; it does real processing with the baseline interface.
+
+### Windows shared library lookup
 
 Builds no longer copy DLLs into Cargo's shared output directory. For dynamic
 linking on Windows, add the OCIO installation's `bin` and any dependency DLL
 directories to `PATH` before running tests or applications.
 
-## GPU creator policies (breaking change from 0.4.0)
+### GPU creator policies
 
 `PersistentPolicyCreator`, `ShaderCacheIdPolicy`, `ShaderClonePolicy`,
 `ShaderTextureControl`, and their dedicated `ocio-sys` entry points have been
@@ -23,20 +28,30 @@ removed. Ordinary descriptor extraction and synchronous GPU hooks are unchanged.
   and use `GPUProcessor::try_extract_to_creator`. This requires a compatible OCIO
   C++ ABI and is not a drop-in pure-Rust replacement.
 
-## Portable C character types
+### Portable C character types
 
 Low-level C `char` arguments, return values and callback pointers use
 `std::ffi::c_char` instead of `i8`. Update explicitly typed `ocio-sys` callers
 and callbacks accordingly. This preserves the native C ABI, including targets
 where `char` is unsigned, such as Linux ARM64. Byte buffers remain `u8`.
 
-## Backend selection
+### Backend and version selection
 
-The default backend now probes for a compatible system OpenColorIO, then builds
-the bundled source if none is found. Real build failures do not fall back to
+The default backend probes for compatible OpenColorIO `>= 2.4.1, < 2.7`,
+then builds bundled 2.6.0 if none is found. Real build failures do not fall back to
 stub behavior. Use `system` for strict system-library selection or `bundled`
 to force a source build. With defaults disabled and no backend selected, the
 system library is required.
+
+To require an installed library, select `system`. To require the 2.6 interface
+and keep automatic backend selection:
+
+```toml
+ocio-rs = { version = "0.5", features = ["v2_6"] }
+```
+
+The `v2_5` interface level similarly requires a native library of 2.5.1 or newer.
+An invalid explicit source directory will no longer silently select vendor.
 
 Test-only stub builds now require `default-features = false, features = ["stub"]`.
 The `stub` feature conflicts with `auto`, `system`, and `bundled`, including
@@ -449,7 +464,7 @@ The same treatment now applies to `Config` helpers that require external OCIO co
 Bundled Windows builds now force a Release CMake profile and link against Release transitive libraries where available. This avoids Debug CRT mismatches when Rust tests run against the bundled OCIO build.
 
 The 0.2 release packaged the OpenColorIO source tree and transitive dependencies
-for offline bundled builds. See the 0.3.0 section above for the current backend
+for offline bundled builds. See the 0.5.0 section above for the current backend
 selection and optional GPU metadata contracts.
 
 ### Legacy GPU optimization

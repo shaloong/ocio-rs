@@ -121,6 +121,10 @@ impl ProbeFixture {
     }
 
     fn with_features_in(features: &[&str], temp_root: &Path) -> Self {
+        Self::with_dependency_in(Some(features), temp_root)
+    }
+
+    fn with_dependency_in(features: Option<&[&str]>, temp_root: &Path) -> Self {
         let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
         let root = temp_root.join(format!(
             "ocio-sys-build-configuration-{}-{id}",
@@ -129,12 +133,7 @@ impl ProbeFixture {
         fs::create_dir_all(root.join("src")).unwrap();
 
         let ocio_sys_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let dependency = if features.is_empty() {
-            format!(
-                "ocio-sys = {{ path = '{}', default-features = false }}",
-                toml_path(&ocio_sys_dir)
-            )
-        } else {
+        let dependency = if let Some(features) = features {
             let features = features
                 .iter()
                 .map(|feature| format!("'{feature}'"))
@@ -144,6 +143,8 @@ impl ProbeFixture {
                 "ocio-sys = {{ path = '{}', default-features = false, features = [{features}] }}",
                 toml_path(&ocio_sys_dir)
             )
+        } else {
+            format!("ocio-sys = {{ path = '{}' }}", toml_path(&ocio_sys_dir))
         };
         fs::write(
             root.join("Cargo.toml"),
@@ -389,8 +390,8 @@ fn auto_mode_reaches_the_registered_fallback_when_pkg_config_misses() {
 }
 
 #[test]
-fn auto_mode_reaches_the_bundled_build_when_pkg_config_misses() {
-    let fixture = ProbeFixture::with_features(&["auto"]);
+fn default_reaches_the_bundled_build_when_pkg_config_misses() {
+    let fixture = ProbeFixture::with_dependency_in(None, &std::env::temp_dir());
     let invalid_source = fixture.root.join("invalid-ocio-source");
     fs::create_dir_all(&invalid_source).unwrap();
     fs::write(
@@ -591,8 +592,8 @@ fn output_text(output: &Output) -> String {
 }
 
 #[test]
-fn auto_backend_uses_an_ambient_opencolorio() {
-    let fixture = ProbeFixture::with_features(&["auto"]);
+fn default_backend_accepts_a_compatible_ambient_opencolorio() {
+    let fixture = ProbeFixture::with_dependency_in(None, &std::env::temp_dir());
     let output = fixture.cargo_check(|_| {});
     let text = output_text(&output);
 

@@ -1,6 +1,6 @@
 [package]
 name = "ocio-rs"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 authors = ["shaloong <contact@shaloong.com>"]
 description = "Rust bindings for OpenColorIO 2.4.1 through 2.6.x"
@@ -13,7 +13,7 @@ readme = "README.md"
 exclude = ["third_party/*", "third_party/**/*", "tools/gpu-validation/**", "tools/cpu-benchmark/**", "tools/creator-validation/**"]
 
 [dependencies]
-ocio-sys = { version = "0.4.0", path = "ocio-sys", default-features = false }
+ocio-sys = { version = "0.5.0", path = "ocio-sys", default-features = false }
 thiserror = "1.0"
 
 [features]

@@ -7,13 +7,10 @@
 
 Rust bindings for [OpenColorIO](https://opencolorio.org/).
 
-Version 0.4 supports OpenColorIO `>= 2.4.1, < 2.7` (newer APIs are
-opt-in via the `v2_5` and `v2_6` Cargo features; see Compatibility below).
-The core OCIO Rust wrapper surface
-is now broadly in place, including bundled real-OCIO builds, bridge parity
-across the exposed API surface, and broad safe-wrapper coverage. The remaining
-work is mostly release hardening and longer-tail behavioral validation rather
-than missing core binding coverage.
+Version 0.5 uses a compatible installed OpenColorIO (`>= 2.4.1, < 2.7`)
+when available and otherwise builds the vendored OpenColorIO 2.6.0.
+The baseline Rust interface works across that range. Enable `v2_6` if
+your application uses interfaces added in OpenColorIO 2.6.
 
 > [中文文档](docs/README_zh-CN.md)
 
@@ -33,25 +30,33 @@ several high-use runtime paths, including:
 - `CPUProcessor` packed/pixel execution paths, including stride-preserving
   behavior for `RGB(A)` buffers
 
-For a system OpenColorIO installation:
+For most applications:
 
 ```toml
 [dependencies]
-ocio-rs = { version = "0.4", features = ["system"] }
+ocio-rs = "0.5"
+```
+
+For an application or plugin that must use an installed OpenColorIO:
+
+```toml
+[dependencies]
+ocio-rs = { version = "0.5", features = ["system"] }
 ```
 
 This configuration uses an installed OpenColorIO. Distribution packages and
 plugins such as GStreamer should normally use this backend. For shared-library
 linking, set `OCIO_RS_LINK=dynamic` in the build environment and install the
 OpenColorIO development package plus `pkg-config`. For a source build instead,
-use `features = ["bundled"]`. Add `"v2_5"` only when your code needs 2.5 APIs.
-The 0.4 interface and breaking changes are described in the
-[migration notes](docs/MIGRATION.md#040); 0.3 supports OCIO versions below 2.6.
+use `features = ["bundled"]`. Add the interface feature your code needs:
+`v2_5` for 2.5.1+ or `v2_6` for 2.6.x.
+See the [0.5 migration notes](docs/MIGRATION.md#050) for breaking changes.
 
 ## Build
 
-`cargo build` probes for a compatible system OpenColorIO and, if unavailable,
-builds the bundled source. Real-backend failures stop the build. For API-shape
+`cargo build` probes for compatible system OpenColorIO and otherwise
+builds bundled 2.6.0. The source build needs a C++17 toolchain and CMake 3.17
+or newer. Real-backend failures stop the build. For API-shape
 testing only, select `--no-default-features --features stub`; this backend
 does not perform color processing and ignores OCIO-dependent tests.
 
@@ -135,7 +140,7 @@ Cargo's Rust dependency cache has been populated.
 ## Examples
 
 ```bash
-# Stub-friendly API walkthrough
+# API walkthrough (uses the real default backend)
 cargo run --example basic
 
 # Load a real sample config and run CPU processing
@@ -149,17 +154,24 @@ OCIO_RS_LINK=dynamic cargo run --example native_smoke --features system
 
 ```text
 ocio-rs/
-├── ocio-sys/          C++ bridge • stub/real dual mode • auto-generated
+├── ocio-sys/          C ABI bridge, Rust FFI declarations, native builds
 ├── src/               Safe Rust wrappers
-├── tools/generator/   Code generator (from OCIO headers)
+├── tools/generator/   Header-based scaffolding for review, not a source of truth
 ├── tests/             Integration tests
 └── benches/           Benchmarks
 ```
 
+OpenColorIO owns the color algorithms and executes them in C++. The C ABI
+bridge adapts C++ types, ownership and exceptions. Safe Rust adds lifetimes,
+typed errors and buffer validation; ordinary CPU buffers are passed through
+without a copy. GPU extraction returns shader code and resource data; the
+application owns compilation, uploads and execution. Synchronous Rust hooks
+are optional and are not on the ordinary descriptor extraction path.
+
 ## Compatibility
 
 The baseline API works with OpenColorIO `>= 2.4.1, < 2.7`. API added in newer OCIO
-versions is opt-in through additive `vX_Y` cargo features; enabling one raises
+versions is gated through additive `vX_Y` Cargo features; enabling one raises
 the version requirement checked against the OpenColorIO resolved at build
 time, failing with a clear error on mismatch.
 
@@ -169,8 +181,10 @@ time, failing with a clear error on mismatch.
 | `v2_5`  | 2.5.1          | hue-curve grading, interchange attributes, view/display list management, GPU uniform buffers and shader binding indexes |
 | `v2_6`  | 2.6.0          | display/view aliases, color interop lookup, HDR compatibility, HMJ fixed function and CLF ID metadata |
 
-`v2_6` implies `v2_5`. Use `system,v2_6` with an installed 2.6 library or
-`bundled,v2_6` to build the vendored OpenColorIO 2.6.0 source.
+`v2_6` implies `v2_5`. Even if the runtime is 2.6, the default Rust
+interface is the baseline. `auto` with `v2_6` probes for an installed 2.6.x
+and falls back to bundled 2.6.0 if probing fails. `system` never falls back;
+`bundled` chooses the source build unless an explicit install prefix overrides it.
 With native 2.5.0, the baseline interface remains available, but texture
 insertion does not report a shader binding index: upstream returns a per-kind
 texture index and does not provide the binding-query virtual methods added in
@@ -189,6 +203,7 @@ Vendored OCIO per release:
 
 | ocio-rs | OCIO   |
 | ------- | ------ |
+| 0.5.0   | v2.6.0 |
 | 0.4.0   | v2.5.2 |
 | 0.3.0   | v2.5.2 |
 | 0.2.1   | v2.5.2 |
@@ -196,7 +211,8 @@ Vendored OCIO per release:
 | 0.1.1   | v2.5.2 |
 | 0.1.0   | v2.5.1 |
 
-OCIO upgrade workflow: update submodule -> run code generator -> fix compile errors -> release.
+The [development guide](docs/DEVELOPMENT.md) describes the vendor pins and the
+verification needed for an OCIO upgrade.
 
 `main` is the default branch and release line. Development pull requests target
 `develop`; releases are promoted from `develop` to `main`. See

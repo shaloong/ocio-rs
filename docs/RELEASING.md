@@ -1,7 +1,8 @@
 # Releasing ocio-rs
 
 Both workspace crates use the same version. The development branch supports OpenColorIO
-`>= 2.4.1, < 2.7`, with `v2_5` raising the minimum to 2.5.1. Release from
+`>= 2.4.1, < 2.7`, with `v2_5` raising the minimum to 2.5.1 and `v2_6`
+to 2.6.0. The default is real `auto` with a vendored 2.6.0 fallback. Release from
 `main`, the default branch, after promoting the tested `develop` candidate.
 
 ## Prepare a candidate
@@ -10,7 +11,8 @@ Both workspace crates use the same version. The development branch supports Open
    Merge outstanding `main` history into a branch based on `develop`; preserve
    contributor commits and do not reset or force-push shared branches.
 2. Update both package versions, the `ocio-sys` dependency requirement, and
-   `Cargo.lock`. Update the changelog, both READMEs, both migration guides,
+   `Cargo.lock`, including the standalone validation tool lockfiles. Update
+   the changelog, both READMEs, both migration guides,
    status, contribution, development, security, and release documentation.
    Keep historical changelog entries intact.
 3. Open the release-preparation PR against `develop`, using English
@@ -20,7 +22,7 @@ Both workspace crates use the same version. The development branch supports Open
 ## Candidate validation
 
 Use current stable Cargo with workspace packaging support. Start with a clean
-checkout, a C++17 compiler, and CMake; initialize the OpenColorIO submodule for
+checkout, a C++17 compiler, and CMake 3.17+; initialize the OpenColorIO submodule for
 the generator/parity tooling. The bundled builder normally uses the source
 under `ocio-sys/vendor/OpenColorIO` before the submodule fallback.
 
@@ -28,13 +30,13 @@ under `ocio-sys/vendor/OpenColorIO` before the submodule fallback.
 cargo fetch --locked
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --no-default-features --features stub -- -D warnings
-cargo clippy --workspace --all-targets --no-default-features --features stub,v2_5 -- -D warnings
+cargo clippy --workspace --all-targets --no-default-features --features stub,v2_6 -- -D warnings
 cargo test --workspace --no-default-features --features stub
-cargo test --workspace --no-default-features --features stub,v2_5
+cargo test --workspace --no-default-features --features stub,v2_6
 cargo test --examples --no-default-features --features stub
-cargo test --examples --no-default-features --features stub,v2_5
+cargo test --examples --no-default-features --features stub,v2_6
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --no-default-features --features stub
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --no-default-features --features stub,v2_5
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --no-default-features --features stub,v2_6
 cargo run --no-default-features --features stub --bin check_parity --quiet -- --check-l3
 cargo package --workspace
 ```
@@ -52,9 +54,10 @@ pwsh -NoProfile -File tools/release_audit.ps1 -IncludeBundled -IncludeTopLevelPa
 ```
 
 Run `cargo fetch --locked` first to populate Cargo's dependency cache. The
-script checks both interface levels, packages both crates when requested,
-builds the extracted `ocio-sys` archive with `bundled` and `bundled,v2_5`, and
-runs both native interface suites with `-IncludeBundled`. `-Offline` applies
+script checks the baseline and 2.6 interface levels, packages both crates when
+requested, builds the extracted `ocio-sys` archive with default auto fallback and
+`bundled,v2_6`, and runs both native interface suites with `-IncludeBundled`.
+`-Offline` applies
 to package/native payload verification; preliminary Rust checks may populate
 Cargo's cache. It does not claim a clean machine can build Rust dependencies
 without first downloading them. Clear backend/linker environment overrides
@@ -68,15 +71,15 @@ tree, not `OCIO_SOURCE_DIR` or an installed-library override.
 - Exact 2.4.1 baseline and exact 2.5.1 with `v2_5` (source-build CI).
 - Exact 2.6.0 with baseline, `v2_5`, and `v2_6` (source-build CI), in addition to
   the vendored 2.6.0 bundled jobs.
-- Bundled baseline and `bundled,v2_5`, including the optimization-flag regression.
-- Linux, macOS, and Windows bundled `v2_5` tests.
-- Arch Linux with system zlib-ng: bundled minizip-ng must still use bundled zlib.
+- Bundled baseline and `bundled,v2_6`, including the optimization-flag regression.
+- Scheduled/manual bundled `v2_6` on Linux and Windows x64/ARM64 and macOS Intel/ARM64.
+- Arch Linux with system zlib-ng: the auto fallback must use bundled classic zlib.
 - Extracted-package offline native builds, plus a registry-only consumer after
   publication. Stub results alone cannot satisfy these gates.
 
 `CI` automatically runs cross-platform stub tests, Ubuntu audit, and Fedora
 system tests on pushes/PRs. Arch/zlib-ng runs on PRs and weekly/manual events.
-Weekly/manual `CI` adds bundled tests on three platforms and exact native minima.
+Weekly/manual `CI` adds the six bundled platform/architecture combinations and exact native minima.
 `Release Audit` is a manual Ubuntu packaging/native audit; `Sanitizers` is a
 manual Linux nightly AddressSanitizer run for the stub bridge, using an explicit
 Linux target so host proc macros are not instrumented. Dispatch these
@@ -124,7 +127,8 @@ publishing workflow). Do not put credentials in the repository. Verify both
 registry entries at the candidate version and docs.rs, then test a separate
 application using that version of `ocio-rs` with the `system` feature and
 `OCIO_RS_LINK=dynamic`. Exercise a non-identity CPU transform and confirm it
-uses real OCIO. Test the registry bundled backend as well.
+uses real OCIO. Also verify the registry default with a compatible system install
+and without one; the latter must use vendored 2.6.0, never stub.
 
 Create the matching version tag on that `main` release commit and publish GitHub release
 notes with the breaking changes and migration links. Only mark a release as

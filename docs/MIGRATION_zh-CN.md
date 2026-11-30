@@ -1,11 +1,16 @@
 # 迁移说明
 
-## Windows 动态库查找
+## 0.5.0
+
+`ocio-rs` 和 `ocio-sys` 同步升至 0.5。普通依赖写法为 `ocio-rs = "0.5"`，
+默认提供基础 Rust 接口并执行真实颜色处理。
+
+### Windows 动态库查找
 
 构建不再把 DLL 复制到 Cargo 的共享输出目录。Windows 动态链接时，运行测试或
 应用前请把 OCIO 安装的 `bin` 和所需依赖 DLL 目录加入 `PATH`。
 
-## GPU creator 策略（相对 0.4.0 的破坏性变更）
+### GPU creator 策略
 
 已移除 `PersistentPolicyCreator`、`ShaderCacheIdPolicy`、`ShaderClonePolicy`、
 `ShaderTextureControl` 及其专用的 `ocio-sys` 入口。普通 descriptor 提取和单次同步
@@ -20,17 +25,21 @@ GPU hooks 不变。
   再调用 `GPUProcessor::try_extract_to_creator`。这要求 OCIO C++ ABI 兼容，
   没有等价的纯 Rust 替代方式。
 
-## 可移植的 C 字符类型
+### 可移植的 C 字符类型
 
 底层 C `char` 参数、返回值和回调指针由 `i8` 改为 `std::ffi::c_char`；显式标注
 类型的 `ocio-sys` 调用和回调需要同步调整。这样可匹配 Linux ARM64 等平台的
 无符号 C `char`，保持原生 C ABI；字节缓冲区仍使用 `u8`。
 
-## 后端选择迁移
+### 后端与版本选择
 
-默认后端现在先探测兼容的系统 OpenColorIO，未找到时构建 bundled 源码；真实
+默认后端先探测系统 OpenColorIO `>= 2.4.1, < 2.7`，未找到时构建 bundled 2.6.0；真实
 后端构建失败不会静默回退到 stub。选择 `system` 可要求系统库，选择 `bundled`
 可强制源码构建。关闭默认 feature 且未选择后端时，要求系统库。
+
+要使用 2.6 专有接口并保留自动后端，设置
+`ocio-rs = { version = "0.5", features = ["v2_6"] }`，此时不再接受系统 2.4/2.5。
+`v2_5` 则要求 2.5.1 或更新版本。指定无效源码目录会报错，不再静默换用 vendored 源码。
 
 仅供测试的 stub 必须使用 `default-features = false, features = ["stub"]`。
 `stub` 与 `auto`、`system`、`bundled` 不可同时启用，包括被其他依赖合并启用的
@@ -164,7 +173,7 @@ OCIO 2.4 可以成功插入纹理，但无法报告这些元数据。遇到 `Non
 bundled classic zlib，不会被主机的 zlib-ng 干扰。stub 模式下真实 OCIO 测试
 报告 ignored，不能把 stub 测试成功当作原生行为验证。
 
-以下章节记录历史版本；当前后端与元数据约定以上面的 0.3.0 章节为准。
+以下章节记录更早版本；当前后端约定以 0.5.0 章节为准。
 
 ## 0.2.0
 
@@ -263,7 +272,7 @@ matrix processor 做 bundled 行为验证，包括带 padding 的 RGB/RGBA buffe
 Windows bundled 构建现在强制使用 Release CMake profile，并优先链接 Release transitive libraries，避免 Rust 测试运行 bundled OCIO 时遇到 Debug CRT 不匹配。
 
 0.2 发布包包含上游 OpenColorIO 源码树和传递依赖，用于离线 bundled 构建。
-当前后端选择、系统库版本范围和可选 GPU 元数据约定见上面的 0.3.0 章节。
+当前后端选择见 0.5.0 章节。上面的 0.3.0 GPU 元数据说明记录当时的变更。
 
 ### Baker 输出
 

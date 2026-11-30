@@ -1,8 +1,8 @@
 //! Safe Rust bindings for [OpenColorIO](https://opencolorio.org/) (OCIO 2.4.1 through 2.6.x).
 //!
-//! This crate wraps the OpenColorIO C++ API through a generated FFI layer
+//! This crate wraps the OpenColorIO C++ API through a C ABI bridge
 //! ([`ocio_sys`]) and exposes safe Rust types for configuration, color-space
-//! queries, processor creation, CPU/GPU execution, GPU shader extraction, and
+//! queries, processor creation, CPU execution, GPU shader extraction, and
 //! transform composition.
 //!
 //! # OCIO version support
@@ -34,22 +34,22 @@
 //!
 //! # Project status
 //!
-//! This crate targets broad OpenColorIO 2.5 coverage. The low-level FFI and
-//! safe-wrapper layers are available for most of the exposed OCIO 2.5 surface,
-//! while release hardening and long-tail behavioral validation are still in
-//! progress.
+//! OCIO executes the color algorithms directly. The Rust layer validates
+//! buffers and models native ownership and errors. Extracted GPU shaders and
+//! resources are executed and managed by the calling application.
 //!
 //! # Build modes
 //!
 //! | Mode | Feature flag | Notes |
 //! |------|-------------|-------|
-//! | **Auto** (default) | `auto` | Probe system OCIO, otherwise build bundled source |
+//! | **Auto** (default) | `auto` | Probe compatible system OCIO, otherwise build the vendored 2.6.0 |
 //! | **Stub** | `--no-default-features --features stub` | No real color management; testing only |
 //! | **System** | `--features system` | Requires installed OpenColorIO and pkg-config |
 //! | **Bundled** | `--features bundled` | Builds vendored OCIO; static linking by default |
 //!
 //! Set `OCIO_RS_LINK=dynamic` for shared linking. With default features
-//! disabled and no backend feature, a system library is required.
+//! disabled and no backend feature, a system library is required. Windows
+//! dynamic linking requires the runtime DLLs on `PATH`.
 //!
 //! ```bash
 //! # Stub mode (CI, API-shape testing)

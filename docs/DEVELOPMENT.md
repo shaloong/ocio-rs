@@ -164,7 +164,9 @@ Design decisions:
 - `std::shared_ptr<void>` for type-erased handle storage
 - C++ exceptions mapped to error returns (nullptr, 0, false)
 
-Known issues: the generator's type-mapping still produces a number of edge-case errors in real-OCIO mode. `bridge.cpp` is manually patched after regeneration. See the commit history for the patch patterns.
+The generator produces scaffolding, not a replacement for the maintained
+bridge. Review native signatures, ownership, feature gates and exception paths
+before incorporating generated changes.
 
 ## OCIO Version Strategy
 
@@ -173,8 +175,21 @@ Known issues: the generator's type-mapping still produces a number of edge-case 
 `ocio-sys/vendor/OpenColorIO`; the submodule is a fallback when that tree is
 absent, and `OCIO_SOURCE_DIR` is an explicit source override. Keep the vendored
 source, submodule, bridge, and packaged dependencies synchronized when upgrading.
-The bundled source includes OpenColorIO 2.6.0 and zlib 1.3.2; local
-dependency patches preserve offline builds and must be reviewed when updating.
+The vendored OpenColorIO 2.6.0 bundle uses the following pins. These apply
+only to bundled builds; an installed OpenColorIO uses its own dependencies.
+The local CMake adapters keep production sources offline and use the same
+classic zlib archive for OCIO and minizip-ng, even on hosts with zlib-ng.
+
+| Dependency | Pinned source |
+| --- | --- |
+| OpenColorIO | [2.6.0](https://github.com/AcademySoftwareFoundation/OpenColorIO/releases/tag/v2.6.0) |
+| Expat | [2.8.4](https://github.com/libexpat/libexpat/releases/tag/R_2_8_4) |
+| yaml-cpp | [0.9.0](https://github.com/jbeder/yaml-cpp/releases/tag/yaml-cpp-0.9.0) |
+| pystring | [1.1.4](https://github.com/imageworks/pystring/tree/v1.1.4) |
+| Imath | [3.2.3](https://github.com/AcademySoftwareFoundation/Imath/releases/tag/v3.2.3) |
+| minizip-ng | [4.2.2](https://github.com/zlib-ng/minizip-ng/releases/tag/4.2.2) |
+| zlib | [1.4](https://zlib.net/) |
+
 The vendored source carries a small fix in `Lut1DOpGPU.cpp`: multi-row LUTs
 reserve a texel per row for interpolation across the row boundary, so the
 allocation includes the final row addressed by the shader. Recheck this fix
@@ -182,10 +197,12 @@ when updating the source snapshot. Installed libraries and external source
 overrides do not inherit the patch.
 The supported baseline is older:
 OpenColorIO `>= 2.4.1, < 2.7` resolved through system-deps/pkg-config works
-without an API-version feature, but still requires a real backend such as
-`system`. OCIO 2.7 and newer are not yet supported.
+without an API-version feature. Default `auto` uses that range; `v2_5` and
+`v2_6` narrow it. OCIO 2.7 and newer are outside the supported range.
 
-Upgrade workflow: update submodule → run generator → fix compile errors → release.
+On upgrades, compare upstream headers, update pinned sources, manually review
+bridge changes, and test every supported interface level and the extracted
+package.
 
 ### Version-gated API
 
@@ -212,8 +229,9 @@ every layer with the same marker:
 The feature-to-version requirement lives in
 `[package.metadata.system-deps.opencolorio.vX_Y]` tables in
 `ocio-sys/Cargo.toml`; system-deps enforces it against the resolved library
-and fails with a clear error on mismatch. The bundled build always satisfies
-the newest feature.
+and fails with a clear error on mismatch when installed mode is explicit.
+`auto` falls back on probe failure. Vendored sources satisfy the latest
+interface; external source overrides must also meet the selected requirement.
 
 To enumerate what needs gating after a submodule bump:
 `git -C third_party/OpenColorIO diff <old-tag>..<new-tag> -- include/OpenColorIO/`.
@@ -229,11 +247,11 @@ and cannot catch gating mistakes.
 cargo test --workspace --no-default-features --features stub
 
 # Real OCIO mode
-cargo test --workspace --no-default-features --features bundled,v2_5 -- --test-threads=1
+cargo test --locked --workspace --no-default-features --features bundled,v2_6 -- --test-threads=1
 
 # API name checker (L1: FFI names, L2: wrapper names, L3: selected C++ classes)
-cargo run --bin check_parity
-cargo run --bin check_parity -- --check-l3
+cargo run --no-default-features --features stub --bin check_parity
+cargo run --no-default-features --features stub --bin check_parity -- --check-l3
 
 # Benchmarks
 cargo bench
@@ -246,22 +264,24 @@ Run `cargo bench --features bundled --bench pipeline` on the target machine to
 measure the real OCIO build used by an application. Do not treat stub-mode
 numbers as color-processing performance measurements.
 
-The typed CPU helpers borrow caller-provided pixel buffers and do not allocate
-or copy pixel data. For throughput-sensitive code, prefer
-`apply_rgb_pixels()` / `apply_rgba_pixels()` or the typed packed-bit-depth
-helpers so one FFI call processes a batch of pixels.
+Tight F32 batches pass pixel storage directly to OCIO. Some strided or
+unpadded layouts need bounded scratch copies to meet native pointer-stepping
+requirements. Prefer batch methods to one FFI call per pixel. The
+[C++ comparison tool](../tools/cpu-benchmark/README.md) measures wrapper
+overhead against the same linked OCIO. Checked GPU extraction generates
+resources twice by design; use ordinary extraction for known-good layouts.
 
 ## Continuous Integration
 
 Current CI (`ci.yml`) runs:
 
 - `cargo fmt --all -- --check`
-- `cargo clippy --workspace --all-targets --no-default-features --features stub,v2_5 -- -D warnings`
+- `cargo clippy --workspace --all-targets --no-default-features --features stub,v2_6 -- -D warnings`
 - `cargo test --workspace --no-default-features --features stub`
 - `cargo test --workspace --no-default-features --features stub,v2_5`
 - `cargo test --examples --no-default-features --features stub`
-- `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --no-default-features --features stub,v2_5`
-- `cargo package -p ocio-sys --allow-dirty`
+- `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --no-default-features --features stub,v2_6`
+- `cargo package -p ocio-sys --allow-dirty --no-default-features --features stub`
 
 A `fedora:43` container job builds and tests against the distro's OpenColorIO
 2.4.x package on pushes and pull requests. This is the
@@ -276,7 +296,7 @@ baseline and exact 2.5.1 `v2_5` minimum. Fast build-configuration tests reject
 Bundled real-OCIO validation runs weekly and through `workflow_dispatch` on
 Linux, macOS, and Windows. The release audit is a separate manual Ubuntu job:
 
-- `cargo test --workspace --no-default-features --features bundled,v2_5 -- --test-threads=1`
+- `cargo test --workspace --no-default-features --features bundled,v2_6 -- --test-threads=1`
 - `pwsh -File tools/release_audit.ps1 -IncludeBundled -IncludeTopLevelPackage -Offline`
 
 The manual `Sanitizers` workflow runs the stub bridge and Rust wrapper tests
@@ -289,12 +309,12 @@ Recommended full CI pipeline:
 ```yaml
 steps:
   - cargo fmt --all -- --check
-  - cargo clippy --workspace --all-targets --no-default-features --features stub,v2_5 -- -D warnings
+  - cargo clippy --workspace --all-targets --no-default-features --features stub,v2_6 -- -D warnings
   - cargo test --workspace --no-default-features --features stub
   - cargo test --workspace --no-default-features --features stub,v2_5
   - cargo test --examples --no-default-features --features stub
-  - RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --no-default-features --features stub,v2_5
-  - cargo package -p ocio-sys --allow-dirty
+  - RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --no-default-features --features stub,v2_6
+  - cargo package -p ocio-sys --allow-dirty --no-default-features --features stub
 ```
 
 Real-OCIO tests require a built OCIO library, which adds significant build

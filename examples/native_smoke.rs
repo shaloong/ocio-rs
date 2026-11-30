@@ -1,12 +1,12 @@
 //! Verify an installed or bundled backend without external config/LUT files.
-//! Run with `cargo run --example native_smoke --features system`.
+//! Run with `cargo run --example native_smoke` for automatic backend selection.
 
 use ocio_rs::{transform::MatrixTransform, Config, OcioError, Result, TransformDirection};
 
 fn main() -> Result<()> {
     if ocio_rs::is_stub_build() {
         return Err(OcioError::ValidationFailed(
-            "native_smoke requires the system or bundled backend".into(),
+            "native_smoke requires a real OpenColorIO backend".into(),
         ));
     }
     let config = Config::raw()?;

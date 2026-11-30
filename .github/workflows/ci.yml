@@ -98,7 +98,7 @@ jobs:
         run: cargo run --example native_smoke --no-default-features --features system
 
       - name: Verify default backend uses the system library
-        run: cargo run --example native_smoke
+        run: cargo run --locked --example native_smoke
 
       - name: Check v2_5 is rejected by a 2.4 install
         run: |
@@ -246,6 +246,7 @@ jobs:
           cargo test --locked --no-default-features --features system,v2_6 \
             --test app_helpers_behavior_tests --test ocio_2_6_behavior_tests \
             --test runtime_helpers_behavior_tests -- --test-threads=1
+          cargo run --locked --example native_smoke
 
   bundled-zlib-ng:
     name: Bundled with system zlib-ng (Arch Linux)
@@ -264,4 +265,7 @@ jobs:
       - name: Test hermetic bundled dependency selection
         # The host deliberately provides zlib-ng. The bundled OpenColorIO
         # build must still use the classic zlib archive it builds itself.
-        run: cargo test --workspace --no-default-features --features bundled,v2_5 -- --test-threads=1
+        run: |
+          export OCIO_RS_TEST_VERSION=2.6.0
+          cargo test --locked --workspace --features v2_6 -- --test-threads=1
+          cargo run --locked --features v2_6 --example native_smoke
